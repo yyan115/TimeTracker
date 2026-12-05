@@ -7,8 +7,9 @@ property `elidable`.
 """
 from collections import Counter
 
-from PySide6.QtCore import QPointF, QRectF
+from PySide6.QtCore import QRectF
 from PySide6.QtGui import QFontInfo
+from PySide6.QtQml import QQmlEngine, QQmlExpression
 
 import uikit
 
@@ -77,8 +78,19 @@ def clipped(item, rect):
     return rect
 
 
-def number(value):
-    return getattr(value, "value", value)
+def settings_of(item):
+    """Alignment, wrapping and eliding of a text. Python cannot read these directly."""
+    expression = QQmlExpression(
+        QQmlEngine.contextForObject(uikit.window), item,
+        "[Number(typeof effectiveHorizontalAlignment === 'undefined' ? 1 : effectiveHorizontalAlignment),"
+        " Number(typeof verticalAlignment === 'undefined' ? 32 : verticalAlignment),"
+        " Number(typeof wrapMode === 'undefined' ? 0 : wrapMode),"
+        " Number(typeof elide === 'undefined' ? 3 : elide)]")
+    value = expression.evaluate()
+    value = value[0] if isinstance(value, tuple) else value
+    value = value.toVariant() if hasattr(value, "toVariant") else value
+    assert not expression.hasError() and value and len(value) == 4, expression.error().toString()
+    return [int(v) for v in value]
 
 
 def painted(item):
@@ -89,8 +101,7 @@ def painted(item):
     right = item.property("rightPadding") or 0
     top = item.property("topPadding") or 0
     bottom = item.property("bottomPadding") or 0
-    horizontal = number(item.property("effectiveHorizontalAlignment"))
-    vertical = number(item.property("verticalAlignment"))
+    horizontal, vertical = settings_of(item)[:2]
     x = left
     if horizontal == 2:  # Right
         x = item.width() - right - width
@@ -139,8 +150,9 @@ def check_texts(width, height):
         is_input = has_class(item, ("QQuickTextInput", "QQuickTextEdit"))
         if item.property("truncated") and not elidable:
             problems.append(f"cut off: {short(text)}")
-        wraps = number(item.property("wrapMode")) not in (None, 0)
-        elides = number(item.property("elide")) not in (None, 3)  # Qt::ElideNone
+        _, _, wrap, elide = settings_of(item)
+        wraps = wrap != 0
+        elides = elide != 3  # Qt::ElideNone
         space = item.width() - (item.property("leftPadding") or 0) - (item.property("rightPadding") or 0)
         content = item.property("contentWidth") or 0
         if not wraps and (is_input or not elides) and content > space + 1.5 and not elidable:
