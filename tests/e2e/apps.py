@@ -12,7 +12,7 @@ from PySide6.QtCore import ClassInfo, QObject, Slot
 from PySide6.QtDBus import QDBusConnection, QDBusMessage
 
 from lib import (BASE, OUT, Pointer, activate, check, clear_rows, client, close_window, config, describe,
-                 finish, install_appimage, paths, pump, rows, start_recorder, status, stop_recorder, today,
+                 finish, install_appimage, paths, pump, recorder_pid, rows, start_recorder, status, stop_recorder, today,
                  wait_for, window_with, windows)
 
 
@@ -97,16 +97,18 @@ for code, expected in (("0", "my-project : window-title.sh — Konsole"), ("30",
     wait_for(lambda: window_with("Konsole"), 30)
     pump(27)
     shown = title_bar()
+    # Closing the window completes the row. Until then the file can lag by a few seconds.
+    konsole.kill()
+    konsole.wait()
+    pump(2)
     got = [r for r in rows() if r.app == "Konsole"]
     print("    " + describe(got))
     check(f"2 Konsole is recorded as its title bar reads (title code {code})",
           got and expected in got[-1].title and expected in shown, f"title bar {shown!r}")
     steady = [r for r in got if expected in r.title]
     check(f"3 a 20 second spinner makes one row (title code {code})",
-          len(steady) == 1 and steady[0].seconds >= 20, f"{len(got)} rows in total")
-    konsole.kill()
-    konsole.wait()
-    pump(2)
+          len(steady) == 1 and steady[0].seconds >= 20,
+          f"{len(got)} rows in total, {[r.seconds for r in steady]} seconds")
 
 plain = subprocess.Popen(["konsole", "--workdir", str(project), "-e", "bash", "--norc"],
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -197,7 +199,7 @@ check("4 recording resumes after unlock",
 print("== A stalled computer")
 clear_rows()
 pump(3)
-pid = int(subprocess.run(["pgrep", "-f", "main.py recorder"], capture_output=True, text=True).stdout.split()[0])
+pid = recorder_pid()
 os.kill(pid, signal.SIGSTOP)
 stalled = time.time()
 pump(25)

@@ -6,15 +6,8 @@ import subprocess
 import time
 
 from lib import (BASE, OUT, Pointer, TestWindow, activate, check, clear_rows, client, close_window, config,
-                 describe, desktop_entry, finish, install_appimage, kwin, paths, pump, rows, run_appimage,
+                 describe, desktop_entry, finish, install_appimage, kwin, paths, pump, recorder_pid, rows, run_appimage,
                  set_settings, start_recorder, status, stop_recorder, today, wait_for, window_with, windows)
-
-
-def recorder_pid():
-    reply = subprocess.run(["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
-                            "org.freedesktop.DBus", "GetConnectionUnixProcessID", "s", "org.activitylog.Recorder"],
-                           capture_output=True, text=True)
-    return int(reply.stdout.split()[1])
 
 
 def cpu_seconds(pid):

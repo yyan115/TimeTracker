@@ -80,6 +80,21 @@ def status():
     return json.loads(client.call("Status"))
 
 
+def recorder_pid():
+    """The process of the recorder inside this hidden desktop.
+
+    It is asked of the private session bus. A search by process name would also
+    find a recorder running on the real desktop.
+    """
+    reply = subprocess.run(["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                            "org.freedesktop.DBus", "GetConnectionUnixProcessID", "s", "org.activitylog.Recorder"],
+                           capture_output=True, text=True, check=True)
+    pid = int(reply.stdout.split()[1])
+    environment = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
+    assert f"XDG_RUNTIME_DIR={BASE / 'run'}".encode() in environment, "not a process of this test desktop"
+    return pid
+
+
 def today():
     return schedule.logical_date(datetime.now(), config.load()["dayStart"])
 

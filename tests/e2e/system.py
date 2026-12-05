@@ -11,7 +11,7 @@ import sys
 import time
 
 from lib import (APPIMAGE, ROOT, activate, check, client, describe, desktop_entry, finish, install_appimage,
-                 paths, pump, rows, start_recorder, status, wait_for, window_with, windows)
+                 paths, pump, recorder_pid, rows, start_recorder, status, wait_for, window_with, windows)
 
 install_appimage()
 desktop_entry("test.editor", "Editor")
@@ -32,9 +32,7 @@ got = rows()
 check("2 an X11 window is recorded with its title", bool(got) and got[-1].title == "Dungeon, floor 3", describe(got[-2:]))
 
 print("== Logout")
-pid = int(subprocess.run(["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
-                          "org.freedesktop.DBus", "GetConnectionUnixProcessID", "s", "org.activitylog.Recorder"],
-                         capture_output=True, text=True).stdout.split()[1])
+pid = recorder_pid()
 pump(2)
 ended = time.time()
 os.kill(pid, signal.SIGTERM)
