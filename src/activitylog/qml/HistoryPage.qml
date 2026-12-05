@@ -217,7 +217,7 @@ Item {
             Layout.fillWidth: true
             visible: page.chartShown
             title: page.summary.single ? "Day" : "Focused time per day"
-            detail: page.summary.single ? "Faded: idle" : ""
+            detail: page.summary.single ? "Idle shown faded" : ""
             spacing: Theme.gap
 
             DayStrip {

@@ -135,7 +135,7 @@ Flickable {
         KCard {
             Layout.fillWidth: true
             title: "Day"
-            detail: page.today.picture.segments.length > 0 ? "Faded: idle" : ""
+            detail: page.today.picture.segments.length > 0 ? "Idle shown faded" : ""
             spacing: Theme.gap
 
             DayStrip {
