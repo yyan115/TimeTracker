@@ -134,7 +134,8 @@ PlasmoidItem {
             Kirigami.Separator { Layout.fillWidth: true }
 
             PlasmaComponents.Label {
-                text: root.running ? root.status.topLabel : "Today"
+                visible: root.running
+                text: visible ? root.status.topLabel : ""
                 opacity: 0.7
             }
 
@@ -165,7 +166,7 @@ PlasmoidItem {
             }
 
             PlasmaComponents.Label {
-                visible: !root.running || root.status.top.length === 0
+                visible: root.running && root.status.top.length === 0
                 text: "No records"
                 opacity: 0.6
             }

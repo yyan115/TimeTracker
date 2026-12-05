@@ -85,6 +85,52 @@ class HistoryTests(support.TemporaryHome):
                          ["0s", "59s", "1m 00s", "59m 59s", "1h 00m", "25h 00m"])
 
 
+class TimelineTests(unittest.TestCase):
+    def test_rows_after_midnight_stay_under_their_day(self):
+        from PySide6.QtCore import Qt
+        from activitylog.app import TimelineModel
+        model = TimelineModel()
+        model.set_rows([row(TODAY, 23, 0, 60, "Game"), row(TODAY + timedelta(days=1), 1, 30, 60, "Game")], "04:00")
+        day = Qt.ItemDataRole.UserRole + model.ROLES.index("day")
+        self.assertEqual([model.data(model.index(i), day) for i in range(2)], ["Sat 5 Dec 2026"] * 2)
+
+
+class ReporterTests(support.TemporaryHome):
+    def test_a_reporter_that_stays_silent_is_loaded_again(self):
+        from PySide6.QtCore import QCoreApplication
+        from activitylog import recorder as module
+        self.application = QCoreApplication.instance() or QCoreApplication([])
+        recorder = module.Recorder(self.application)
+        calls, loaded = [], [False]
+
+        def fake(service, path, interface, method, *arguments):
+            calls.append(method)
+            if method == "isScriptLoaded":
+                return [loaded[0]]
+            if method == "loadScript":
+                loaded[0] = True
+                return [3]
+            return []
+
+        recorder.call = fake
+        recorder.attach_script()
+        self.assertEqual(calls, ["isScriptLoaded", "unloadScript", "loadScript", "start"])
+        calls.clear()
+        recorder.attach_script()  # Still within the time allowed for a report.
+        self.assertEqual(calls, ["isScriptLoaded"])
+        recorder.awaiting_report -= module.REPORT_TIMEOUT + 1
+        calls.clear()
+        recorder.attach_script()
+        self.assertEqual(calls, ["isScriptLoaded", "unloadScript", "loadScript", "start"])
+        self.assertIn("kwin", recorder.problems)
+        recorder.Windows("[]")
+        self.assertIsNone(recorder.awaiting_report)
+        self.assertNotIn("kwin", recorder.problems)
+        calls.clear()
+        recorder.attach_script()
+        self.assertEqual(calls, ["isScriptLoaded"])
+
+
 class AppNameTests(support.TemporaryHome):
     def setUp(self):
         super().setUp()

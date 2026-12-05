@@ -3,6 +3,8 @@
 Run with: session.py apps.py --no-lockscreen
 """
 from datetime import datetime
+import os
+import signal
 import subprocess
 import time
 
@@ -34,10 +36,8 @@ session = QDBusConnection.sessionBus()
 session.registerObject("/ScreenSaver", saver, QDBusConnection.RegisterOption.ExportAllSlots)
 session.registerService("org.freedesktop.ScreenSaver")
 
-# A private system bus that stands in for logind.
-address = f"unix:path={BASE / 'system_bus'}"
-system_daemon = subprocess.Popen(["dbus-daemon", "--session", "--nofork", f"--address={address}"])
-wait_for(lambda: (BASE / "system_bus").exists())
+# The hidden desktop's own system bus. This process stands in for logind on it.
+address = os.environ["DBUS_SYSTEM_BUS_ADDRESS"]
 system = QDBusConnection.connectToBus(address, "fake-logind")
 system.registerService("org.freedesktop.login1")
 
@@ -54,7 +54,7 @@ def text():
 
 install_appimage()
 pointer = Pointer()
-start_recorder(DBUS_SYSTEM_BUS_ADDRESS=address)
+start_recorder()
 wait_for(lambda: status()["state"] == "recording")
 check("status reports no problems", status()["problem"] == "", status()["problem"])
 
@@ -136,7 +136,7 @@ clear_rows()
 
 def firefox(*arguments):
     return subprocess.Popen(["firefox", "--profile", str(profile), *arguments],
-                            env={**__import__("os").environ, "MOZ_ENABLE_WAYLAND": "1"},
+                            env={**os.environ, "MOZ_ENABLE_WAYLAND": "1"},
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -198,8 +198,6 @@ print("== A stalled computer")
 clear_rows()
 pump(3)
 pid = int(subprocess.run(["pgrep", "-f", "main.py recorder"], capture_output=True, text=True).stdout.split()[0])
-import os
-import signal
 os.kill(pid, signal.SIGSTOP)
 stalled = time.time()
 pump(25)
@@ -228,5 +226,4 @@ check("5 No input is marked after five minutes, from when input stopped",
       f"input stopped {datetime.fromtimestamp(last_input):%H:%M:%S}")
 
 stop_recorder()
-system_daemon.kill()
 finish()

@@ -5,6 +5,7 @@ import org.kde.kirigami as Kirigami
 
 ScrollView {
     id: page
+    objectName: "settingsScroll"
 
     property var values: null
     property string error: ""

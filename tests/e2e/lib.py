@@ -135,11 +135,9 @@ def kwin(body):
                     "callDBus('org.test.Harness', '/Harness', 'org.test.Harness', 'Result', "
                     "JSON.stringify(value === undefined ? null : value));\n")
     _receiver.values.clear()
-    done = subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
-                           "loadScript", "ss", str(path), name], capture_output=True, text=True, check=True)
-    number = int(done.stdout.split()[1])
-    subprocess.run(["busctl", "--user", "call", "org.kde.KWin", f"/Scripting/Script{number}",
-                    "org.kde.kwin.Script", "run"], capture_output=True, check=True)
+    for method, arguments in (("loadScript", ("ss", str(path), name)), ("start", ())):
+        subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
+                        method, *arguments], capture_output=True, check=True)
     wait_for(lambda: _receiver.values, 10, 0.05)
     subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
                     "unloadScript", "s", name], capture_output=True)
@@ -214,6 +212,13 @@ class Pointer:
     def move(self, x, y):
         self.connection.send(self.device, 9, wayland.uint(int(x * 256), int(y * 256)))
         self.connection.roundtrip()
+
+    def key(self, code):
+        """Presses a key given by its Linux input event code."""
+        for state in (1, 0):
+            self.connection.send(self.device, 10, wayland.uint(code, state))
+            self.connection.roundtrip()
+            pump(0.1)
 
     def nudge(self):
         self.connection.send(self.device, 1, wayland.uint(256, 256))  # relative motion

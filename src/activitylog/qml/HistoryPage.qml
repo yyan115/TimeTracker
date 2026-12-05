@@ -46,7 +46,7 @@ RowLayout {
     spacing: Kirigami.Units.largeSpacing
 
     readonly property int appColumn: Kirigami.Units.gridUnit * 11
-    readonly property int timeColumn: Kirigami.Units.gridUnit * 5
+    readonly property int timeColumn: Kirigami.Units.gridUnit * 6
 
     Frame {
         Layout.fillHeight: true
@@ -58,6 +58,7 @@ RowLayout {
             objectName: "periodList"
             anchors.fill: parent
             clip: true
+            currentIndex: -1
             model: page.periods
             ScrollBar.vertical: ScrollBar {}
             delegate: ItemDelegate {
@@ -160,11 +161,12 @@ RowLayout {
             Layout.fillWidth: true
             Layout.topMargin: Kirigami.Units.smallSpacing
             spacing: Kirigami.Units.largeSpacing
+            visible: page.summary.count > 0
             Label { Layout.preferredWidth: page.appColumn; text: "App"; font.bold: true }
             Item { Layout.fillWidth: true }
             Label { Layout.preferredWidth: page.timeColumn; text: "Focused"; font.bold: true; horizontalAlignment: Text.AlignRight }
             Label { Layout.preferredWidth: page.timeColumn; text: "No input"; font.bold: true; horizontalAlignment: Text.AlignRight }
-            Label { Layout.preferredWidth: page.timeColumn; text: "In background"; font.bold: true; horizontalAlignment: Text.AlignRight }
+            Label { Layout.preferredWidth: page.timeColumn; text: "Background"; font.bold: true; horizontalAlignment: Text.AlignRight }
             Item { Layout.preferredWidth: Kirigami.Units.gridUnit * 0.5 }
         }
 
@@ -203,8 +205,8 @@ RowLayout {
             }
         }
 
-        Kirigami.Separator { Layout.fillWidth: true }
-        Kirigami.Heading { level: 4; text: "Timeline" }
+        Kirigami.Separator { Layout.fillWidth: true; visible: page.summary.count > 0 }
+        Kirigami.Heading { level: 4; text: "Timeline"; visible: page.summary.count > 0 }
 
         Item {
             Layout.fillWidth: true

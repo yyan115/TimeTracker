@@ -12,9 +12,11 @@ from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
 from . import RECORDER_PATH, RECORDER_SERVICE, VERSION, config, history, paths, schedule, store, wayland
 from .appnames import AppNames
-from .engine import Engine, Window
+from .engine import DESKTOP, Engine, Window
 
 KWIN_SCRIPT_NAME = "activity-log-windows"
+# The reporter sends the window list as soon as it starts.
+REPORT_TIMEOUT = 5.0
 MAX_REPORT = 2_000_000
 STATUS_SECONDS = 10.0
 
@@ -81,6 +83,7 @@ class Recorder(QObject):
         self.notifier = None
         self.problems = {}
         self.script_attached = False
+        self.awaiting_report = None
         self.last_script_check = 0.0
         self.last_screen_check = 0.0
         self.last_idle_attempt = 0.0
@@ -126,24 +129,31 @@ class Recorder(QObject):
         loaded = self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "isScriptLoaded", KWIN_SCRIPT_NAME)
         if loaded is None:
             self.script_attached = False
+            self.awaiting_report = None
             self.engine.windows = None
             self.problems["kwin"] = "KWin is not available."
             return
-        if self.script_attached and loaded[0]:
+        unanswered = self.awaiting_report is not None and time.monotonic() - self.awaiting_report >= REPORT_TIMEOUT
+        if self.script_attached and loaded[0] and not unanswered:
             return
+        if unanswered:
+            self.problems["kwin"] = "KWin has not reported any windows."
         # Removes a copy left by a recorder that did not exit cleanly.
         self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", KWIN_SCRIPT_NAME)
         script = self.runtime / "windows.js"
         paths.write_atomic(script, (Path(__file__).parent / "kwin" / "windows.js").read_text(encoding="utf-8"))
         result = self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript",
                            str(script), KWIN_SCRIPT_NAME)
+        # "start" runs every loaded script that is not running. Running one by its
+        # number is unreliable: KWin can give two scripts the same number.
         if not result or result[0] < 0 or self.call(
-                "org.kde.KWin", f"/Scripting/Script{result[0]}", "org.kde.kwin.Script", "run") is None:
+                "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "start") is None:
             self.script_attached = False
+            self.awaiting_report = None
             self.problems["kwin"] = "KWin did not accept the window reporter."
             return
         self.script_attached = True
-        self.problems.pop("kwin", None)
+        self.awaiting_report = time.monotonic()
 
     def start_idle(self):
         self.stop_idle()
@@ -208,6 +218,8 @@ class Recorder(QObject):
     def Windows(self, report):
         if len(report) > MAX_REPORT:
             return
+        self.awaiting_report = None
+        self.problems.pop("kwin", None)
         self.raw_report = report
         self.apply_report()
 
@@ -235,7 +247,8 @@ class Recorder(QObject):
     def tick(self):
         now = time.time()
         monotonic = time.monotonic()
-        if monotonic - self.last_script_check >= (10 if self.script_attached else 2):
+        waiting = not self.script_attached or self.awaiting_report is not None
+        if monotonic - self.last_script_check >= (2 if waiting else 10):
             self.last_script_check = monotonic
             self.attach_script()
         if monotonic - self.last_screen_check >= 10:
@@ -284,7 +297,9 @@ class Recorder(QObject):
             label = "Yesterday"
         else:
             label = history.day_label(top_day)
-        top = sorted((a for a in apps.items() if a[1] > 0), key=lambda a: (-a[1], a[0].casefold()))[:3]
+        # The top apps leave out the bare desktop, which History still lists.
+        top = sorted((a for a in apps.items() if a[1] > 0 and a[0] != DESKTOP),
+                     key=lambda a: (-a[1], a[0].casefold()))[:3]
         upcoming = None
         if state == "off":
             start = schedule.next_start(datetime.fromtimestamp(now), self.settings)

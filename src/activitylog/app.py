@@ -28,10 +28,12 @@ class TimelineModel(QAbstractListModel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.rows = []
+        self.day_start = "04:00"
 
-    def set_rows(self, rows):
+    def set_rows(self, rows, day_start):
         self.beginResetModel()
         self.rows = list(reversed(rows))
+        self.day_start = day_start
         self.endResetModel()
 
     def rowCount(self, parent=QModelIndex()):
@@ -47,7 +49,8 @@ class TimelineModel(QAbstractListModel):
         row = self.rows[index.row()]
         name = self.ROLES[number]
         if name == "day":
-            return history.day_label(datetime.fromtimestamp(row.start).date())
+            # Rows shortly after midnight are headed by the day they are filed under.
+            return history.day_label(schedule.logical_date(datetime.fromtimestamp(row.start), self.day_start))
         if name in ("start", "end"):
             return datetime.fromtimestamp(getattr(row, name)).strftime("%H:%M:%S")
         if name == "duration":
@@ -129,7 +132,7 @@ class Backend(QObject):
     def loadHistory(self, key, search):
         rows = history.load(paths.data_dir(), key, self._today(), search)
         summary = history.summarize(rows, search)
-        self._timeline.set_rows(rows)
+        self._timeline.set_rows(rows, config.load()["dayStart"])
         longest = max((a["focused"] for a in summary["apps"]), default=0) or 1
 
         def text(seconds):
@@ -139,7 +142,7 @@ class Backend(QObject):
             "count": len(rows),
             "total": history.format_duration(summary["total"]),
             "noInput": history.format_duration(summary["noInput"]),
-            "apps": [{"app": a["app"], "focused": history.format_duration(a["focused"]),
+            "apps": [{"app": a["app"], "focused": text(a["focused"]),
                       "noInput": text(a["noInput"]), "background": text(a["background"]),
                       "share": a["focused"] / longest} for a in summary["apps"]],
         }

@@ -57,6 +57,7 @@ def main():
     parser.add_argument("--keep", action="store_true")
     parser.add_argument("--no-lockscreen", action="store_true",
                         help="Leave the screen saver interface for the scenario to provide.")
+    parser.add_argument("--xwayland", action="store_true")
     options = parser.parse_args()
 
     base = Path(tempfile.mkdtemp(prefix="al-e2e-"))
@@ -65,7 +66,7 @@ def main():
     for name in ("home", "run", "tmp"):
         (base / name).mkdir(mode=0o700)
     environment = {
-        key: os.environ[key] for key in ("PATH", "LANG", "USER", "LOGNAME", "SHELL") if key in os.environ
+        key: os.environ[key] for key in ("PATH", "LANG", "USER", "LOGNAME", "SHELL", "AL_THEME") if key in os.environ
     }
     home = base / "home"
     environment.update(
@@ -78,6 +79,8 @@ def main():
         PYTHONDONTWRITEBYTECODE="1", AL_ROOT=str(ROOT), AL_OUT=str(out), AL_BASE=str(base),
     )
     scenario = Path(options.scenario).resolve()
+    system_bus = f"unix:path={base / 'system_bus'}"
+    environment["DBUS_SYSTEM_BUS_ADDRESS"] = system_bus
     result = base / "exit-code"
     runner = base / "run.sh"
     runner.write_text("#!/bin/sh\n"
@@ -88,9 +91,17 @@ def main():
     command = ["dbus-run-session", "--", "kwin_wayland", "--virtual", "--width", str(options.width),
                "--height", str(options.height), "--output-count", str(options.outputs),
                "--socket", "wayland-e2e", f"--exit-with-session={runner}"]
+    if options.xwayland:
+        command.insert(-1, "--xwayland")
     if options.no_lockscreen:
         command.insert(-1, "--no-lockscreen")
+    system_daemon = subprocess.Popen(["dbus-daemon", "--session", "--nofork", f"--address={system_bus}"],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
+        for _ in range(100):
+            if (base / "system_bus").exists():
+                break
+            time.sleep(0.05)
         with open(out / (scenario.stem + ".kwin.log"), "wb") as log:
             process = subprocess.Popen(command, env=environment, stdout=log, stderr=log, start_new_session=True)
             try:
@@ -100,6 +111,7 @@ def main():
                 print("TIMEOUT")
     finally:
         code = int(result.read_text()) if result.exists() else 99
+        system_daemon.kill()
         clean_up(base)
         if options.keep:
             print(f"kept {base}")

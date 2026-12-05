@@ -164,11 +164,17 @@ def _place_widget():
 
 def set_widget(enabled):
     if enabled:
+        present = widget_count()  # Fails here, before any change, without Plasma.
         _install_widget_files()
-        if widget_count() == 0:
-            _place_widget()
-        if widget_count() == 0:
-            raise IntegrationError("Plasma did not add the widget.")
+        try:
+            if not present:
+                _place_widget()
+                if not widget_count():
+                    raise IntegrationError("Plasma did not add the widget.")
+        except IntegrationError:
+            shutil.rmtree(widget_dir(), ignore_errors=True)
+            sync_menu()
+            raise
     else:
         if widget_dir().exists():
             plasma(_FIND + " found.forEach(function (w) { w.remove(); });")
@@ -176,11 +182,22 @@ def set_widget(enabled):
     sync_menu()
 
 
+def _removed_by_hand():
+    """Whether the widget was deleted from the desktop, leaving its files."""
+    try:
+        return widget_count() == 0
+    except IntegrationError:
+        return False
+
+
 def refresh():
     """Updates existing entries after the program file moves or changes."""
     if autostart_enabled():
         _write(autostart_file(), _autostart_text())
-    if widget_dir().exists() and not _widget_files_current():
+    removed = widget_dir().exists() and _removed_by_hand()
+    if removed:
+        shutil.rmtree(widget_dir())
+    elif widget_dir().exists() and not _widget_files_current():
         _install_widget_files()
-    if autostart_enabled() or widget_dir().exists():
+    if removed or autostart_enabled() or widget_dir().exists():
         sync_menu()

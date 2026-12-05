@@ -4,7 +4,7 @@ from pathlib import Path
 import re
 import time
 
-from . import paths
+from . import APP_NAME, DESKTOP_ID, paths
 
 # Identifiers that end in a long number carry no readable name.
 OPAQUE = re.compile(r"([_-]\d{3,}|^\d+)$")
@@ -45,7 +45,8 @@ class AppNames:
         self._scanned = None
 
     def _scan(self):
-        self._by_file, self._by_class = {}, {}
+        # This program's own window, which has a menu entry only while a switch is on.
+        self._by_file, self._by_class = {DESKTOP_ID: APP_NAME}, {}
         for directory in self.directories or application_dirs():
             try:
                 entries = sorted(Path(directory).rglob("*.desktop"))
