@@ -1,5 +1,6 @@
 """Recording behaviour of the built AppImage on a real window manager."""
 from datetime import datetime, timedelta
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -204,6 +205,25 @@ deleted_at = time.time()
 pump(3)
 check("7 delete removes records and recording continues",
       removed == 1 and rows() and min(r.start for r in rows()) >= deleted_at - 1.5, describe(rows()))
+
+print("== Deleting one entry")
+activate("Level 1")
+pump(4)
+activate("Chapter one")
+pump(4)
+before = rows()
+level = next(r for r in before if r.app == "Game")
+older = paths.data_dir() / f"{(today() - timedelta(days=2)).isoformat()}.csv"
+older.write_text("Start,End,Seconds,App,Title,Also open,Input\n")
+client.call("DeleteDays", json.dumps([(today() - timedelta(days=2)).isoformat()]))
+pump(7)
+starts = [r.start for r in rows()]
+check("n7 deleting another day while recording adds no second copy of a row",
+      len(starts) == len(set(starts)), describe(rows()))
+gone = client.call("DeleteEntry", json.dumps({"start": level.start, "app": level.app, "title": level.title}))
+pump(3)
+check("n7 the recorder deletes one entry and keeps the others",
+      gone and not any(r.start == level.start for r in rows()) and len(rows()) >= len(before) - 1, describe(rows()))
 
 print("== Auto-delete")
 old = paths.data_dir() / f"{(today() - timedelta(days=40)).isoformat()}.csv"

@@ -152,6 +152,33 @@ check("outside recording hours with nothing today, the last day's top 3 are show
 widget_shot("last-day")
 set_settings(days=config.defaults()["days"])
 
+print("== Reminder notification")
+# The recorder cannot use the internet, so the notification goes through notify-send.
+activate("Quarterly")
+monitor_log = open(OUT / f"{THEME}-notifications.log", "wb")
+monitor = subprocess.Popen(["dbus-monitor", "--session",
+                            "interface='org.freedesktop.Notifications',member='Notify'"],
+                           stdout=monitor_log, stderr=subprocess.DEVNULL)
+pump(1)
+set_settings(reminders=[{"match": "Editor", "minutes": 1}])
+
+
+def notifications():
+    return (OUT / f"{THEME}-notifications.log").read_text(errors="replace").count('string "Editor: 1 minute today"')
+
+
+check("n8 passing the limit raises a notification", wait_for(notifications, 80, 1), f"{notifications()} sent")
+pump(1.5)
+screenshot(f"{THEME}-desktop-reminder")
+pump(15)
+text = (OUT / f"{THEME}-notifications.log").read_text(errors="replace")
+check("n8 it is sent once, with its title and the app icon",
+      notifications() == 1 and '"Time limit reached"' in text and 'apps/activity-log.svg"' in text
+      and 'string "desktop-entry"' in text, f"{notifications()} sent")
+check("n8 the notification service accepted it", status()["problem"] == "", status()["problem"])
+monitor.kill()
+set_settings(reminders=[])
+
 # The real menu entry opens the program, as the application menu would.
 subprocess.Popen(["kstart", "--application", "activity-log"])
 check("8 the application menu entry opens the window", wait_for(lambda: window_with("Activity Log"), 30))
