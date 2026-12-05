@@ -493,7 +493,7 @@ for level in (0.7, 1.5, 2.0):
             click("expandApp_Browser")
     design.reveal("zoomCombo")
     check(f"n2 the tabs and buttons stay usable at {int(level * 100)}%",
-          find("tabNow") is not None and find("zoomCombo") is not None)
+          find("zoomCombo") is not None and design.pages_reachable())
 design.reveal("zoomCombo")
 choose("zoomCombo", 3)
 check("n2 the size can be chosen in Settings", appearance.property("zoom") == 1.0 and saved_window()["zoom"] == 1.0)
@@ -569,14 +569,36 @@ check("7 an excluded title is added", config.load()["excluded"] == ["Private Bro
       str(config.load()["excluded"]))
 design.reveal_excluded()
 shot("settings-bottom")
-click("removeExcluded_1")
+click("removeExcluded_0")
 check("7 an excluded title is removed", config.load()["excluded"] == ["Private Browsing"])
 design.reveal_excluded()
 type_into("excludedField", "notes", submit=False)
 click("addExcludedButton")
 check("7 the Add button adds an entry", "notes" in config.load()["excluded"])
 design.reveal_excluded()
-click("removeExcluded_1")
+click("removeExcluded_0")
+design.reveal_excluded()
+
+print("== Private windows switch")
+design.reveal("privateSwitch")
+check("p private windows are excluded by default",
+      find("privateSwitch").property("checked") and config.load()["excluded"] == ["Private Browsing"])
+check("p an entry that never matched says so", label("privateState") == "Not matched yet", label("privateState"))
+shot("settings-private")
+design.reveal_excluded()
+check("p the list holds only added entries, so the switch has no Remove button",
+      find("removeExcluded_0") is None and anywhere("removeExcluded_0") is None)
+type_into("excludedField", "diary")
+design.reveal("privateSwitch")
+click("privateSwitch")
+check("p switching it off removes only that exclusion", config.load()["excluded"] == ["diary"]
+      and not find("privateSwitch").property("checked"), str(config.load()["excluded"]))
+shot("settings-private-off")
+click("privateSwitch")
+check("p switching it on adds the exclusion again, first", config.load()["excluded"] == ["Private Browsing", "diary"]
+      and find("privateSwitch").property("checked"), str(config.load()["excluded"]))
+design.reveal_excluded()
+click("removeExcluded_0")
 design.reveal_excluded()
 
 print("== Choosing what to exclude")
@@ -615,7 +637,6 @@ def excluded_state(index):
     return item.property("text") if item else None
 
 
-check("x an entry that never matched says so", excluded_state(0) == "Not matched yet", excluded_state(0))
 click("excludedFieldOpen")
 offered = shown_choices()
 check("x the list offers apps and recent titles", "Game" in offered and "Editor" in offered
@@ -647,23 +668,23 @@ pump(1)
 check("x Enter then adds it", config.load()["excluded"] == ["Private Browsing", "Space Quest, level 12"],
       str(config.load()["excluded"]))
 check("x an entry that matches an open window is marked In use now",
-      wait_for(lambda: excluded_state(1) == "In use now", 8), excluded_state(1))
-dot = find("excludedDot_1").property("color")
+      wait_for(lambda: excluded_state(0) == "In use now", 8), excluded_state(0))
+dot = find("excludedDot_0").property("color")
 check("x its mark is green", dot.green() > dot.red() and dot.green() > dot.blue(), dot.name())
 click("excludedFieldOpen")
 click(choice("Editor"))
 check("x a click chooses an entry", find("excludedFieldInput").property("text") == "Editor" and not choices())
 click("addExcludedButton")
 check("x the chosen app is added and in use", config.load()["excluded"][-1] == "Editor"
-      and wait_for(lambda: excluded_state(2) == "In use now", 8), f"{config.load()['excluded']} {excluded_state(2)}")
+      and wait_for(lambda: excluded_state(1) == "In use now", 8), f"{config.load()['excluded']} {excluded_state(1)}")
 design.reveal_excluded()
 shot("settings-exclusion-active")
 game.close()
 check("x after the window closes the entry says when it last matched",
-      wait_for(lambda: (excluded_state(1) or "").startswith("Last matched "), 20), excluded_state(1))
+      wait_for(lambda: (excluded_state(0) or "").startswith("Last matched "), 20), excluded_state(0))
 shot("settings-exclusion-last")
-click("removeExcluded_2")
 click("removeExcluded_1")
+click("removeExcluded_0")
 check("x entries can be removed", config.load()["excluded"] == ["Private Browsing"])
 design.reveal("reminderMatch")
 click("reminderMatchOpen")
