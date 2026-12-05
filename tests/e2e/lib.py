@@ -235,6 +235,25 @@ class Pointer:
             self.connection.roundtrip()
             pump(0.1)
 
+    def hold(self, code, down):
+        self.connection.send(self.device, 10, wayland.uint(code, 1 if down else 0))
+        self.connection.roundtrip()
+        pump(0.1)
+
+    def chord(self, modifier, code):
+        self.hold(modifier, True)
+        self.key(code)
+        self.hold(modifier, False)
+        pump(0.3)
+
+    def scroll(self, notches):
+        """Turns the wheel. Positive notches scroll up."""
+        for _ in range(abs(notches)):
+            value = int(-15 * 256 if notches > 0 else 15 * 256) & 0xFFFFFFFF
+            self.connection.send(self.device, 3, wayland.uint(0, value))
+            self.connection.roundtrip()
+            pump(0.15)
+
     def nudge(self):
         self.connection.send(self.device, 1, wayland.uint(256, 256))  # relative motion
         self.connection.roundtrip()

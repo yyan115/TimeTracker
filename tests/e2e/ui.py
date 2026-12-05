@@ -23,7 +23,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 
 from lib import (APPIMAGE, OUT, Pointer, TestWindow, close_window, screenshot, activate, check, client, config, desktop_entry, finish,  # noqa: E402
                  install_appimage, paths, pump, start_recorder, status, stop_recorder, store, today,
-                 wait_for, windows)
+                 wait_for, window_with, windows)
 from activitylog import app as gui, integration  # noqa: E402
 
 os.environ["APPIMAGE"] = str(APPIMAGE)
@@ -176,9 +176,31 @@ check("7 today shows the recorded rows", timeline.rowCount() > 0 and label("peri
       f"{timeline.rowCount()} rows")
 click("period_yesterday")
 check("7 Yesterday shows its rows", timeline.rowCount() == len(SAMPLE), f"{timeline.rowCount()} rows")
-check("7 totals include time without input", label("totalLabel") == "Total 2h 50m · No input 34m 00s",
+check("7 totals include idle time", label("totalLabel") == "Total 2h 50m · Idle 34m 00s",
       label("totalLabel"))
 shot("history-yesterday")
+
+
+def total_rows():
+    found = sorted((i for i in items() if i.isVisible() and (i.objectName().startswith("appRow_")
+                    or i.objectName().startswith("titleRow_"))), key=lambda i: i.y())
+    return [(i.property("kind"), i.property("label"), i.property("focused"), i.property("idle")) for i in found]
+
+
+print("== Titles inside an app")
+check("n3 apps start collapsed", all(row[0] == "app" for row in total_rows()), str(total_rows()))
+click("expandApp_Browser")
+shown = total_rows()
+position = next(i for i, row in enumerate(shown) if row[1] == "Browser")
+check("n3 expanding an app lists the time of each title",
+      shown[position + 1:position + 3] == [("title", "How to cook rice — Video — Browser", "34m 00s", "34m 00s"),
+                                           ("title", "Train times to the airport — Browser", "8m 00s", "")], str(shown))
+click("expandApp_Editor")
+check("n3 several apps can be open at once", sum(row[0] == "title" for row in total_rows()) == 3, str(total_rows()))
+shot("history-expanded")
+click("expandApp_Browser")
+click("expandApp_Editor")
+check("n3 collapsing hides the titles", all(row[0] == "app" for row in total_rows()))
 click("period_week")
 today_rows = len([r for r in store.read_day(paths.data_dir(), base) if r.seconds > 0])
 check("7 Last 7 days adds the days together", abs(timeline.rowCount() - len(SAMPLE) - 3 - today_rows) <= 1,
@@ -216,7 +238,7 @@ check("7 clearing the search restores the rows", timeline.rowCount() == len(SAMP
 
 documents = Path.home() / "Documents"
 documents.mkdir(exist_ok=True)
-target = documents / "activity-yesterday.csv"
+target = documents / f"activity-{(base - timedelta(days=1)).isoformat()}.csv"
 before = {w["title"] for w in windows()}
 click("exportButton")
 dialog = wait_for(lambda: [w for w in windows() if w["title"] not in before], 20)
@@ -227,6 +249,7 @@ Pointer().key(28)  # Enter accepts the suggested name.
 wait_for(target.exists, 10)
 pump(1)
 lines = target.read_text().splitlines() if target.exists() else []
+check("n5 the suggested file name carries the date", target.exists(), str(sorted(p.name for p in documents.iterdir())))
 check("7 export writes the period to one CSV file",
       len(lines) == len(SAMPLE) + 1 and lines[0] == "Start,End,Seconds,App,Title,Also open,Input", f"{len(lines)} lines")
 check("7 the result of the export is reported", (label("historyMessage") or "").startswith("Exported 6 rows"),
@@ -235,6 +258,49 @@ window.requestActivate()
 pump(1)
 
 yesterday_file = store.day_path(paths.data_dir(), base - timedelta(days=1))
+
+print("== Deleting single entries")
+
+
+def entry_lines():
+    return sorted((i for i in items() if i.objectName() == "entry" and i.isVisible()), key=lambda i: i.y())
+
+
+def middle(item, x=0.5):
+    return item.mapToScene(QPointF(item.width() * x, item.height() * 0.3)).toPoint()
+
+
+def train():
+    return next(i for i in entry_lines() if i.property("title").startswith("Train times"))
+
+
+def delete_buttons():
+    return [i for i in items(train()) if i.objectName() == "deleteEntryButton"]
+
+
+check("n7 the delete button is hidden until the pointer is on the entry", delete_buttons()[0].property("opacity") == 0)
+QTest.mouseMove(window, middle(train(), 0.4))
+pump(0.8)
+check("n7 it appears on the entry under the pointer", delete_buttons()[0].property("opacity") == 1)
+click(delete_buttons()[0])
+check("n7 deleting an entry asks first and names it",
+      find("confirmEntryButton") is not None and "Train times to the airport" in label("entryText"), label("entryText"))
+shot("history-entry-delete")
+click("cancelEntryButton")
+check("n7 Cancel keeps the entry", len(store.read_day(paths.data_dir(), base - timedelta(days=1))) == len(SAMPLE))
+QTest.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, middle(train(), 0.4))
+pump(0.8)
+check("n7 a right click offers the same action", find("deleteEntryMenuItem") is not None)
+shot("history-entry-menu")
+click("deleteEntryMenuItem")
+click("confirmEntryButton")
+left = store.read_day(paths.data_dir(), base - timedelta(days=1))
+check("n7 only that entry is deleted",
+      len(left) == len(SAMPLE) - 1 and not any(r.title.startswith("Train times") for r in left)
+      and timeline.rowCount() == len(SAMPLE) - 1, f"{len(left)} rows, {label('historyMessage')}")
+today_before = [r.start for r in store.read_day(paths.data_dir(), base)]
+check("n7 no row of today is doubled", len(today_before) == len(set(today_before)), str(today_before))
+
 click("deleteButton")
 check("7 Delete asks for confirmation", find("confirmDeleteButton") is not None)
 shot("history-delete")
@@ -265,6 +331,134 @@ integration.sync_menu()
 
 click("tabNow")
 click("tabSettings")
+
+
+def scroll_to(name):
+    flickable = anywhere("settingsScroll").property("contentItem")
+    flickable.setProperty("contentY", 0)
+    pump(0.3)
+    item = anywhere(name)
+    top = item.mapToItem(flickable.childItems()[0], QPointF(0, 0)).y()
+    highest = max(0, flickable.property("contentHeight") - flickable.height())
+    flickable.setProperty("contentY", max(0, min(top - flickable.height() / 2, highest)))
+    pump(0.5)
+
+
+def background():
+    image = window.grabWindow()
+    return image.pixelColor(image.width() - 3, image.height() - 3).lightness()
+
+
+def saved_window():
+    return json.loads((paths.config_dir() / "window.json").read_text())
+
+
+print("== Theme")
+system_light = THEME == "light"
+check("n1 the window starts with the desktop's colors", (background() > 128) == system_light, str(background()))
+for index, (name, bright) in enumerate((("Light", True), ("Dark", False)), start=1):
+    choose("themeCombo", index)
+    check(f"n1 {name} applies at once", (background() > 128) == bright and saved_window()["theme"] == name.lower(),
+          f"lightness {background()}")
+    shot(f"theme-{name.lower()}-settings")
+    click("tabNow")
+    shot(f"theme-{name.lower()}-now")
+    click("tabHistory")
+    click("period_week")
+    shot(f"theme-{name.lower()}-history")
+    click("tabSettings")
+choose("themeCombo", 0)
+check("n1 System returns to the desktop's colors",
+      (background() > 128) == system_light and saved_window()["theme"] == "system", str(background()))
+
+print("== Text size")
+appearance = engine.rootContext().contextProperty("appearance")
+keys = Pointer()
+CTRL, PLUS, MINUS, ZERO = 29, 13, 12, 11
+frame = window_with("Activity Log")
+keys.move(frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2)
+click("tabNow")
+
+
+def text_height():
+    return find("stateLabel").height()
+
+
+normal = text_height()
+keys.chord(CTRL, PLUS)
+check("n2 Ctrl + plus makes text bigger",
+      appearance.property("zoom") == 1.1 and text_height() > normal, f"{appearance.property('zoom')} {text_height()}")
+keys.chord(CTRL, MINUS)
+keys.chord(CTRL, MINUS)
+check("n2 Ctrl + minus makes text smaller",
+      appearance.property("zoom") == 0.9 and text_height() < normal, f"{appearance.property('zoom')} {text_height()}")
+keys.chord(CTRL, ZERO)
+check("n2 Ctrl + 0 returns to normal", appearance.property("zoom") == 1.0 and text_height() == normal)
+keys.hold(CTRL, True)
+keys.scroll(3)
+keys.hold(CTRL, False)
+pump(1)
+up = appearance.property("zoom")
+check("n2 Ctrl + scroll up makes text bigger", up == 1.5 and text_height() > normal * 1.3, f"{up}")
+keys.hold(CTRL, True)
+keys.scroll(-1)
+keys.hold(CTRL, False)
+pump(1)
+check("n2 Ctrl + scroll down makes text smaller", appearance.property("zoom") == 1.25, str(appearance.property("zoom")))
+keys.scroll(-2)
+pump(0.5)
+check("n2 scrolling without Ctrl changes nothing", appearance.property("zoom") == 1.25)
+check("n2 the size is saved", saved_window()["zoom"] == 1.25)
+from activitylog.appearance import Appearance  # noqa: E402
+check("n2 a new window starts with the saved size", Appearance(qt_application).property("zoom") == 1.25)
+for level in (0.7, 1.5, 2.0):
+    appearance.setZoom(level)
+    pump(1)
+    for tab, name in (("tabNow", "now"), ("tabHistory", "history"), ("tabSettings", "settings")):
+        click(tab)
+        if tab == "tabHistory":
+            click("period_week")
+            click("expandApp_Browser")
+        shot(f"zoom{int(level * 100)}-{name}")
+        if tab == "tabHistory":
+            click("expandApp_Browser")
+    check(f"n2 the tabs and buttons stay usable at {int(level * 100)}%",
+          find("tabNow") is not None and find("zoomCombo") is not None)
+choose("zoomCombo", 3)
+check("n2 the size can be chosen in Settings", appearance.property("zoom") == 1.0 and saved_window()["zoom"] == 1.0)
+
+print("== Idle limit")
+scroll_to("idleCombo")
+check("n6 the limit starts at 5 minutes", find("idleCombo").property("currentIndex") == 1)
+choose("idleCombo", 2)
+check("n6 a new limit is saved", config.load()["idleSeconds"] == 600, str(config.load()["idleSeconds"]))
+choose("idleCombo", 1)
+check("n6 and can be changed back", config.load()["idleSeconds"] == 300)
+
+print("== Reminders")
+scroll_to("reminderMatch")
+type_into("reminderMatch", "Game", submit=False)
+click("addReminderButton")
+check("n8 a reminder is added", config.load()["reminders"] == [{"match": "Game", "minutes": 45}],
+      str(config.load()["reminders"]))
+scroll_to("reminderMatch")
+click(find("reminderMinutes").property("contentItem"))
+press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+for character in "10":
+    QTest.keyClick(window, character)
+type_into("reminderMatch", "VideoSite", submit=False)
+click("addReminderButton")
+check("n8 a typed limit is used", config.load()["reminders"][-1] == {"match": "VideoSite", "minutes": 10},
+      str(config.load()["reminders"]))
+scroll_to("reminderMatch")
+shot("settings-reminders")
+click("removeReminder_0")
+check("n8 a reminder is removed", [r["match"] for r in config.load()["reminders"]] == ["VideoSite"],
+      str(config.load()["reminders"]))
+scroll_to("removeReminder_0")
+click("removeReminder_0")
+check("no screen uses the old wording", not any("No input" in t for t in texts()))
+scroll_to("dayMode_0")
 choose("dayMode_0", 2)
 check("7 a weekday can be set to Off", config.load()["days"][0]["mode"] == "off", str(config.load()["days"][0]))
 choose("dayMode_0", 1)

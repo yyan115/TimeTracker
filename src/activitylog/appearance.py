@@ -148,6 +148,18 @@ class Appearance(QObject):
             self._save()
             self._apply_zoom()
 
+    def turn_wheel(self, delta):
+        """One step per notch, however large a value the mouse reports for it.
+
+        Touchpads and fine wheels send small values, which add up to one step.
+        """
+        if (delta > 0) != (self._wheel > 0):
+            self._wheel = 0
+        self._wheel += delta
+        if abs(self._wheel) >= WHEEL_STEP:
+            self.step(1 if self._wheel > 0 else -1)
+            self._wheel = 0
+
     def step(self, amount):
         index = ZOOM_LEVELS.index(self._zoom) + amount
         self.setZoom(ZOOM_LEVELS[max(0, min(index, len(ZOOM_LEVELS) - 1))])
@@ -161,12 +173,7 @@ class Appearance(QObject):
         if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             return False
         if kind == QEvent.Type.Wheel:
-            # Touchpads send many small movements, which add up to one step.
-            self._wheel += event.angleDelta().y()
-            steps = int(self._wheel / WHEEL_STEP)
-            self._wheel -= steps * WHEEL_STEP
-            if steps:
-                self.step(steps)
+            self.turn_wheel(event.angleDelta().y())
             return True
         if event.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
             self.step(1)

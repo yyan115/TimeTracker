@@ -131,6 +131,7 @@ ScrollView {
             }
         }
         RowLayout {
+            Layout.fillWidth: true
             Label { text: "Text size" }
             ComboBox {
                 objectName: "zoomCombo"
@@ -143,7 +144,9 @@ ScrollView {
                 }
             }
             Label {
+                Layout.fillWidth: true
                 text: "Ctrl + scroll, Ctrl + plus, Ctrl + minus, Ctrl + 0"
+                wrapMode: Text.Wrap
                 opacity: 0.7
             }
         }
@@ -176,6 +179,7 @@ ScrollView {
             }
         }
         RowLayout {
+            Layout.fillWidth: true
             Label { text: "Idle after" }
             ComboBox {
                 objectName: "idleCombo"
@@ -191,7 +195,9 @@ ScrollView {
                 }
             }
             Label {
+                Layout.fillWidth: true
                 text: "without mouse or keyboard input"
+                wrapMode: Text.Wrap
                 opacity: 0.7
             }
         }
@@ -270,11 +276,13 @@ ScrollView {
                 }
             }
         }
-        RowLayout {
+        Flow {
+            Layout.fillWidth: true
+            spacing: Kirigami.Units.smallSpacing
             TextField {
                 id: reminderMatch
                 objectName: "reminderMatch"
-                Layout.preferredWidth: Math.min(page.unit * 18, page.width * 0.4)
+                width: Math.min(page.unit * 18, page.width * 0.5)
                 placeholderText: "App name or title word"
                 onAccepted: page.addReminder()
             }
@@ -287,7 +295,11 @@ ScrollView {
                 stepSize: 5
                 editable: true
             }
-            Label { text: "minutes a day" }
+            Label {
+                height: reminderMinutes.height
+                verticalAlignment: Text.AlignVCenter
+                text: "minutes a day"
+            }
             Button {
                 objectName: "addReminderButton"
                 text: "Add"

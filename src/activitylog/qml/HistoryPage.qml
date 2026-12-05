@@ -18,10 +18,12 @@ RowLayout {
 
     // Column widths follow the text size, within a share of the window.
     readonly property int unit: appearance.unit
-    readonly property int appColumn: Math.min(unit * 11, width * 0.22)
-    readonly property int timeColumn: Math.min(unit * 6, width * 0.11)
-    readonly property int clockColumn: Math.min(unit * 8.5, width * 0.22)
-    readonly property int nameColumn: Math.min(unit * 7, width * 0.15)
+    readonly property int appColumn: Math.min(unit * 11, width * 0.18)
+    readonly property int timeColumn: Math.min(unit * 6, width * 0.14)
+    readonly property int clockColumn: unit * 8.5
+    readonly property int nameColumn: unit * 7
+    // With large text for the window, a timeline entry takes two lines.
+    readonly property bool narrow: width < unit * 48
 
     // Updates the list in place. Rebuilding it would move keyboard focus to the
     // first entry, which then looks selected.
@@ -147,7 +149,7 @@ RowLayout {
             TextField {
                 id: search
                 objectName: "searchField"
-                Layout.preferredWidth: Math.min(page.unit * 12, page.width * 0.22)
+                Layout.preferredWidth: Math.min(page.unit * 12, page.width * 0.18)
                 placeholderText: "Search"
                 onTextChanged: searchDelay.restart()
                 Timer {
@@ -353,18 +355,22 @@ RowLayout {
                                 Layout.fillWidth: true
                                 spacing: Kirigami.Units.largeSpacing
                                 Label {
-                                    Layout.preferredWidth: page.clockColumn
+                                    objectName: "entryTime"
+                                    Layout.preferredWidth: page.narrow ? implicitWidth : page.clockColumn
+                                    Layout.fillWidth: page.narrow
                                     text: start + " to " + end
                                     elide: Text.ElideRight
                                     font.features: { "tnum": 1 }
                                 }
                                 Label {
+                                    visible: !page.narrow
                                     Layout.preferredWidth: page.nameColumn
                                     text: app
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                 }
                                 Label {
+                                    visible: !page.narrow
                                     Layout.fillWidth: true
                                     text: title
                                     elide: Text.ElideRight
@@ -395,8 +401,15 @@ RowLayout {
                                 }
                             }
                             Label {
+                                visible: page.narrow
                                 Layout.fillWidth: true
-                                Layout.leftMargin: page.clockColumn + Kirigami.Units.largeSpacing
+                                text: title ? app + ": " + title : app
+                                elide: Text.ElideRight
+                                textFormat: Text.PlainText
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.leftMargin: page.narrow ? 0 : page.clockColumn + Kirigami.Units.largeSpacing
                                 Layout.bottomMargin: Kirigami.Units.smallSpacing
                                 visible: line.also !== ""
                                 text: "Also open: " + line.also

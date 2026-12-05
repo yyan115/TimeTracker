@@ -271,6 +271,24 @@ class AppearanceTests(support.TemporaryHome):
         self.assertGreater(dark.windowText().color().lightness(), 200)
         self.assertIsNone(appearance.palette_from(self.root / "missing.colors"))
 
+    def test_one_wheel_notch_is_one_step(self):
+        from PySide6.QtGui import QFont
+
+        class Stub:
+            def font(self):
+                return QFont()
+
+            def setFont(self, font):
+                pass
+
+        window = appearance.Appearance(Stub())
+        levels = []
+        for delta in (120, 180, 960, -180, 40, 40, 40, 100, -40, -40, -40):
+            window.turn_wheel(delta)
+            levels.append(window.zoom)
+        # Large values count once, small ones add up, and turning back starts afresh.
+        self.assertEqual(levels, [1.1, 1.25, 1.5, 1.25, 1.25, 1.25, 1.5, 1.5, 1.5, 1.5, 1.25])
+
     def test_zoom_levels(self):
         self.assertEqual([appearance.nearest_level(z) for z in (0.1, 1.04, 1.2, 9)], [0.7, 1.0, 1.25, 2.0])
 
