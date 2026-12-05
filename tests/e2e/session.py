@@ -9,6 +9,7 @@ nothing in the real session is read or changed.
 import argparse
 import os
 from pathlib import Path
+import resource
 import shlex
 import shutil
 import signal
@@ -89,9 +90,8 @@ def main():
     runner = base / "run.sh"
     runner.write_text("#!/bin/sh\n"
                       # Helper programs started on demand must find this desktop's display, or
-                      # they crash. Core dumps are off so a crash leaves nothing on the system.
+                      # they crash.
                       "dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY\n"
-                      "ulimit -c 0\n"
                       f"{shlex.quote(sys.executable)} -u {shlex.quote(str(scenario))} "
                       f"> {shlex.quote(str(out / (scenario.stem + '.log')))} 2>&1\n"
                       f"echo $? > {shlex.quote(str(result))}\n")
@@ -111,7 +111,10 @@ def main():
                 break
             time.sleep(0.05)
         with open(out / (scenario.stem + ".kwin.log"), "wb") as log:
-            process = subprocess.Popen(command, env=environment, stdout=log, stderr=log, start_new_session=True)
+            # Set before anything starts, so that no process of this desktop,
+            # including helpers started on demand, stores a core dump.
+            process = subprocess.Popen(command, env=environment, stdout=log, stderr=log, start_new_session=True,
+                                       preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_CORE, (0, 0)))
             try:
                 process.wait(timeout=options.timeout)
             except subprocess.TimeoutExpired:
