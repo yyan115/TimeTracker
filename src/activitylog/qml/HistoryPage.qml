@@ -221,6 +221,8 @@ RowLayout {
                     RowLayout {
                         id: totalsHeader
                         Layout.fillWidth: true
+                        // Rows end before the scroll bar, so the headings do too.
+                        Layout.rightMargin: totalsBar.width + Kirigami.Units.smallSpacing
                         spacing: Kirigami.Units.largeSpacing
                         Item { Layout.preferredWidth: page.unit * 1.2 }
                         Label { Layout.preferredWidth: page.appColumn; text: "App"; font.bold: true }
@@ -228,7 +230,6 @@ RowLayout {
                         Label { Layout.preferredWidth: page.timeColumn; text: "Focused"; font.bold: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight }
                         Label { Layout.preferredWidth: page.timeColumn; text: "Idle"; font.bold: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight }
                         Label { Layout.preferredWidth: page.timeColumn; text: "Background"; font.bold: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight }
-                        Item { Layout.preferredWidth: page.unit * 0.5 }
                     }
 
                     ListView {
@@ -238,7 +239,7 @@ RowLayout {
                         Layout.fillHeight: true
                         clip: true
                         model: backend.totals
-                        ScrollBar.vertical: ScrollBar {}
+                        ScrollBar.vertical: ScrollBar { id: totalsBar; objectName: "totalsBar" }
                         delegate: RowLayout {
                             required property string kind
                             required property string app
@@ -251,7 +252,7 @@ RowLayout {
                             required property bool expanded
                             readonly property bool isApp: kind === "app"
                             objectName: isApp ? "appRow_" + app : "titleRow_" + app
-                            width: totals.width - page.unit * 0.5
+                            width: totals.width - totalsBar.width - Kirigami.Units.smallSpacing
                             height: page.unit * 1.4
                             spacing: Kirigami.Units.largeSpacing
 
@@ -316,7 +317,7 @@ RowLayout {
                         clip: true
                         model: backend.timeline
                         reuseItems: true
-                        ScrollBar.vertical: ScrollBar {}
+                        ScrollBar.vertical: ScrollBar { id: timelineBar; objectName: "timelineBar" }
                         section.property: "day"
                         section.delegate: Label {
                             required property string section
@@ -342,7 +343,7 @@ RowLayout {
                             }
 
                             objectName: "entry"
-                            width: timeline.width - page.unit
+                            width: timeline.width - timelineBar.width - Kirigami.Units.smallSpacing
                             spacing: 0
 
                             HoverHandler { id: hover }
@@ -385,6 +386,7 @@ RowLayout {
                                     color: Kirigami.Theme.neutralTextColor
                                 }
                                 Label {
+                                    objectName: "entryDuration"
                                     Layout.preferredWidth: page.timeColumn
                                     text: duration
                                     horizontalAlignment: Text.AlignRight

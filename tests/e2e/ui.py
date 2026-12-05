@@ -472,6 +472,34 @@ check("n2 scrolling without Ctrl changes nothing", appearance.property("zoom") =
 check("n2 the size is saved", saved_window()["zoom"] == 1.25)
 from activitylog.appearance import Appearance  # noqa: E402
 check("n2 a new window starts with the saved size", Appearance(qt_application).property("zoom") == 1.25)
+def covered(bar_name, cell_names):
+    """Cells whose right end lies under a visible scroll bar."""
+    bar = find(bar_name)
+    if bar is None or bar.property("size") >= 1:
+        return [], False
+    edge = bar.mapToScene(QPointF(0, 0)).x()
+    hidden = [f"{i.objectName()} ends {i.mapToScene(QPointF(i.width(), 0)).x() - edge:.0f}px past"
+              for i in items() if i.isVisible() and i.objectName() in cell_names
+              and i.mapToScene(QPointF(i.width(), 0)).x() > edge + 0.5]
+    return hidden, True
+
+
+for level in (1.0, 1.5, 2.0):
+    appearance.setZoom(level)
+    window.setHeight(480)  # Short enough that both lists need a scroll bar.
+    pump(1)
+    click("tabHistory")
+    click("period_week")
+    click("expandApp_Browser")
+    for bar, cells_shown in (("totalsBar", {"cellFocused", "cellIdle", "cellBackground"}),
+                             ("timelineBar", {"entryDuration", "deleteEntryButton"})):
+        hidden, scrolling = covered(bar, cells_shown)
+        check(f"x the {bar.replace('Bar', '')} scroll bar covers nothing at {int(level * 100)}%",
+              scrolling and not hidden, f"scrolling={scrolling} {hidden[:2]}")
+    click("expandApp_Browser")
+window.setHeight(680)
+pump(1)
+
 for level in (0.7, 1.5, 2.0):
     appearance.setZoom(level)
     pump(1)
