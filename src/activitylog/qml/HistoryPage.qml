@@ -28,10 +28,23 @@ Item {
         entryDialog.open();
     }
 
-    ColumnLayout {
+    // In a window too low for the lists, the whole page scrolls.
+    Flickable {
+        id: scroller
         anchors.fill: parent
-        anchors.margins: Theme.pad
-        anchors.topMargin: Theme.pad * 1.2
+        contentWidth: width
+        contentHeight: Math.max(height, body.implicitHeight + Theme.pad * 2.2)
+        boundsBehavior: Flickable.StopAtBounds
+        clip: true
+        interactive: contentHeight > height
+        T.ScrollBar.vertical: KScrollBar {}
+
+    ColumnLayout {
+        id: body
+        x: Theme.pad
+        y: Theme.pad * 1.2
+        width: scroller.width - Theme.pad * 2
+        height: scroller.contentHeight - Theme.pad * 2.2
         spacing: Theme.gap
 
         RowLayout {
@@ -241,6 +254,8 @@ Item {
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.preferredHeight: page.unit * 11
+            Layout.minimumHeight: page.unit * 11
 
             RowLayout {
                 anchors.fill: parent
@@ -675,6 +690,8 @@ Item {
                 }
             }
         }
+    }
+
     }
 
     KMenu {
