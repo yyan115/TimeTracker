@@ -24,7 +24,8 @@ def call(method, *arguments, timeout=5000):
 
 
 def running():
-    return QDBusConnection.sessionBus().interface().isServiceRegistered(RECORDER_SERVICE).value()
+    bus = QDBusConnection.sessionBus()
+    return bus.isConnected() and bus.interface().isServiceRegistered(RECORDER_SERVICE).value()
 
 
 def launcher():

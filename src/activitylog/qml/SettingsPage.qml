@@ -22,11 +22,37 @@ ScrollView {
     readonly property var themeKeys: ["system", "light", "dark"]
     readonly property int unit: appearance.unit
 
+    // What each excluded entry matches, in the order of the list.
+    property var matchState: []
+    property string excludedMatch: ""
+    property string reminderMatchText: ""
+
+    function refreshMatches() {
+        if (!values) {
+            return;
+        }
+        var next = backend.exclusionState(values.excluded);
+        if (JSON.stringify(next) !== JSON.stringify(matchState)) {
+            matchState = next;
+        }
+        excludedMatch = backend.matchText(excludedField.text);
+        reminderMatchText = backend.matchText(reminderMatch.text);
+    }
+
+    Timer {
+        interval: 1000
+        repeat: true
+        running: page.visible && page.Window.visibility !== Window.Hidden
+        onTriggered: page.refreshMatches()
+    }
+
     function reload() {
+        backend.loadSuggestions();
         values = backend.settings();
         startWithPc = backend.startWithPc();
         widget = backend.widgetEnabled();
         error = "";
+        refreshMatches();
     }
 
     // Applies a change to a copy of the settings and saves it.
@@ -36,6 +62,7 @@ ScrollView {
         var result = backend.saveSettings(next);
         values = backend.settings();
         error = result.message;
+        refreshMatches();
     }
 
     function setTime(field, current, edit) {
@@ -279,12 +306,14 @@ ScrollView {
         Flow {
             Layout.fillWidth: true
             spacing: Kirigami.Units.smallSpacing
-            TextField {
+            SuggestField {
                 id: reminderMatch
                 objectName: "reminderMatch"
                 width: Math.min(page.unit * 18, page.width * 0.5)
-                placeholderText: "App name or title word"
+                placeholder: "App name or title word"
+                hint: page.reminderMatchText
                 onAccepted: page.addReminder()
+                onTextChanged: page.reminderMatchText = backend.matchText(text)
             }
             SpinBox {
                 id: reminderMinutes
@@ -308,6 +337,16 @@ ScrollView {
             }
         }
 
+        Label {
+            objectName: "reminderPreview"
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: page.reminderMatchText
+            wrapMode: Text.Wrap
+            opacity: 0.7
+            textFormat: Text.PlainText
+        }
+
         Kirigami.Separator { Layout.fillWidth: true }
         Kirigami.Heading { level: 4; text: "Excluded titles" }
         Label {
@@ -319,32 +358,54 @@ ScrollView {
         Repeater {
             model: page.values ? page.values.excluded : []
             delegate: RowLayout {
+                id: excludedRow
                 required property string modelData
                 required property int index
+                readonly property var match: page.matchState[index] || ({ open: false, label: "" })
+                spacing: Kirigami.Units.largeSpacing
+                Rectangle {
+                    objectName: "excludedDot_" + excludedRow.index
+                    implicitWidth: page.unit * 0.6
+                    implicitHeight: implicitWidth
+                    radius: width / 2
+                    color: excludedRow.match.open ? Kirigami.Theme.positiveTextColor : "transparent"
+                    border.color: excludedRow.match.open ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.disabledTextColor
+                }
                 Label {
-                    Layout.preferredWidth: Math.min(page.unit * 18, page.width * 0.5)
-                    text: modelData
+                    Layout.preferredWidth: Math.min(page.unit * 16, page.width * 0.36)
+                    text: excludedRow.modelData
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
                 }
+                Label {
+                    objectName: "excludedState_" + excludedRow.index
+                    Layout.preferredWidth: Math.min(page.unit * 12, page.width * 0.28)
+                    text: excludedRow.match.label
+                    color: excludedRow.match.open ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.textColor
+                    font.bold: excludedRow.match.open
+                    opacity: excludedRow.match.open ? 1 : 0.7
+                    elide: Text.ElideRight
+                }
                 ToolButton {
-                    objectName: "removeExcluded_" + index
+                    objectName: "removeExcluded_" + excludedRow.index
                     icon.name: "list-remove"
                     text: "Remove"
                     onClicked: {
-                        var position = index;
+                        var position = excludedRow.index;
                         page.change(function (next) { next.excluded.splice(position, 1); });
                     }
                 }
             }
         }
         RowLayout {
-            TextField {
+            SuggestField {
                 id: excludedField
                 objectName: "excludedField"
                 Layout.preferredWidth: Math.min(page.unit * 18, page.width * 0.5)
-                placeholderText: "Title or app name"
+                placeholder: "Title or app name"
+                hint: page.excludedMatch
                 onAccepted: page.addExcluded()
+                onTextChanged: page.excludedMatch = backend.matchText(text)
             }
             Button {
                 objectName: "addExcludedButton"
@@ -353,7 +414,17 @@ ScrollView {
                 onClicked: page.addExcluded()
             }
         }
-        Item { Layout.preferredHeight: Kirigami.Units.largeSpacing }
+        Label {
+            objectName: "exclusionPreview"
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: page.excludedMatch
+            wrapMode: Text.Wrap
+            opacity: 0.7
+            textFormat: Text.PlainText
+        }
+        // Room below the last field for its list of choices.
+        Item { Layout.preferredHeight: page.unit * 2 }
     }
 
     Component {

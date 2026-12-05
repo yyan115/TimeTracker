@@ -11,7 +11,7 @@ from PySide6.QtCore import ClassInfo, QCoreApplication, QObject, QProcess, QSock
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
 from . import (APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, VERSION, config, history, integration, paths,
-               reminders, schedule, store, wayland)
+               reminders, schedule, store, titles, wayland)
 from .appnames import AppNames
 from .engine import DESKTOP, Engine, Window
 
@@ -24,6 +24,8 @@ REPORT_TIMEOUT = 5.0
 MAX_REPORT = 2_000_000
 STATUS_SECONDS = 10.0
 REMINDER_SECONDS = 5.0
+MATCH_SECONDS = 10.0
+MATCH_SAVE_SECONDS = 30.0
 
 
 class Totals:
@@ -102,6 +104,12 @@ class Recorder(QObject):
         self.last_reminder_check = 0.0
         self.timer = None
         self.stopping = False
+        # When each excluded phrase last matched an open window. No titles are kept.
+        matched = config.load_state().get("matched")
+        self.matched = dict(matched) if isinstance(matched, dict) else {}
+        self.matched_changed = False
+        self.last_match_check = 0.0
+        self.last_match_save = 0.0
 
     # Setup
 
@@ -243,6 +251,7 @@ class Recorder(QObject):
             return
         before = self.engine.current
         self.engine.set_windows(time.time(), windows)
+        self.note_matches(time.time())
         current = self.engine.current
         changed = (before is None) != (current is None) or (current is not None and not current.same_content(before))
         self.publish(changed)
@@ -255,6 +264,36 @@ class Recorder(QObject):
         shown = "" if self.engine.describe(draft)[1] == "" else title
         return Window(str(item["id"]), self.names.name(desktop_file, resource_class, shown),
                       draft.app_id, title, bool(item["active"]), bool(item["shell"]), bool(item["listed"]))
+
+    # Excluded titles
+
+    def is_open(self, phrase):
+        """Whether a window open now has a title or app name containing the phrase."""
+        return any(titles.is_excluded([phrase], w.title, w.app, w.app_id)
+                   for w in self.engine.windows or () if not w.shell)
+
+    def note_matches(self, now):
+        for phrase in self.settings["excluded"]:
+            if self.is_open(phrase):
+                self.matched[phrase.casefold()] = int(now)
+                self.matched_changed = True
+
+    def save_matches(self):
+        if not self.matched_changed:
+            return
+        current = {phrase.casefold() for phrase in self.settings["excluded"]}
+        self.matched = {key: value for key, value in self.matched.items() if key in current}
+        config.update_state(matched=self.matched)
+        self.matched_changed = False
+
+    @Slot(str, result=str)
+    def ExclusionState(self, text):
+        """For each phrase, whether it matches now and when it last did."""
+        try:
+            phrases = [str(p) for p in json.loads(text)]
+        except (ValueError, TypeError):
+            return "{}"
+        return json.dumps({p: {"open": self.is_open(p), "last": self.matched.get(p.casefold())} for p in phrases})
 
     def tick(self):
         if self.stopping:
@@ -273,6 +312,12 @@ class Recorder(QObject):
         day = self.today(now)
         if day != self.retention_day:
             self.apply_retention()
+        if monotonic - self.last_match_check >= MATCH_SECONDS:
+            self.last_match_check = monotonic
+            self.note_matches(now)  # A window can stay open without changing.
+        if monotonic - self.last_match_save >= MATCH_SAVE_SECONDS:
+            self.last_match_save = monotonic
+            self.save_matches()
         if monotonic - self.last_reminder_check >= REMINDER_SECONDS:
             self.last_reminder_check = monotonic
             self.check_reminders(now)
@@ -491,6 +536,7 @@ class Recorder(QObject):
 
     def close(self):
         self.engine.shutdown(time.time())
+        self.save_matches()
         if self.script_attached:
             self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", KWIN_SCRIPT_NAME)
         self.stop_idle()

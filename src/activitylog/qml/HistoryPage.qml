@@ -438,6 +438,20 @@ RowLayout {
     Menu {
         id: entryMenu
         MenuItem {
+            objectName: "excludeAppMenuItem"
+            text: "Exclude this app"
+            icon.name: "view-hidden"
+            onTriggered: page.message = backend.addExclusion(page.entry.app).message
+        }
+        MenuItem {
+            objectName: "excludeTitleMenuItem"
+            text: "Exclude this title"
+            icon.name: "view-hidden"
+            enabled: page.entry.title !== ""
+            onTriggered: page.message = backend.addExclusion(page.entry.title).message
+        }
+        MenuSeparator {}
+        MenuItem {
             objectName: "deleteEntryMenuItem"
             text: "Delete entry"
             icon.name: "edit-delete"

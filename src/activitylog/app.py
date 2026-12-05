@@ -15,7 +15,7 @@ from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
 from . import (APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, VERSION, client, config, history, integration, paths,
-               schedule, store)
+               schedule, store, suggestions)
 from .appearance import Appearance
 
 QML = Path(__file__).parent / "qml"
@@ -150,6 +150,7 @@ class Backend(QObject):
         super().__init__(parent)
         self._timeline = TimelineModel(self)
         self._totals = TotalsModel(self)
+        self._known = {"apps": {}, "titles": {}}
 
     def _today(self):
         return schedule.logical_date(datetime.now(), config.load()["dayStart"])
@@ -263,6 +264,69 @@ class Backend(QObject):
         except (client.Unavailable, OSError) as error:
             return {"ok": False, "message": f"Delete failed. {error}"}
         return {"ok": bool(found), "message": "Entry deleted" if found else "The entry no longer exists"}
+
+    # Choosing apps and titles
+
+    @Slot()
+    def loadSuggestions(self):
+        now = self.now()
+        open_windows = [(w["app"], w["title"]) for w in [now.get("focused"), *now.get("others", [])] if w]
+        self._known = suggestions.build(paths.data_dir(), self._today(), open_windows)
+
+    @Slot(str, result="QVariantList")
+    def suggest(self, query):
+        return suggestions.suggest(self._known, query)
+
+    def _exclusion_state(self, phrases):
+        try:
+            if client.running():
+                return json.loads(client.call("ExclusionState", json.dumps(phrases)))
+        except client.Unavailable:
+            pass
+        saved = config.load_state().get("matched")
+        saved = saved if isinstance(saved, dict) else {}
+        return {p: {"open": False, "last": saved.get(p.casefold())} for p in phrases}
+
+    @Slot(str, result=str)
+    def matchText(self, phrase):
+        phrase = phrase.strip()
+        if not phrase:
+            return ""
+        open_now = self._exclusion_state([phrase]).get(phrase, {}).get("open", False)
+        return suggestions.describe_match(self._known, phrase, open_now)
+
+    @Slot("QVariant", result="QVariantList")
+    def exclusionState(self, phrases):
+        """One entry per phrase, in order: whether it matches now and a label."""
+        phrases = [str(p) for p in _plain(phrases) or []]
+        state = self._exclusion_state(phrases)
+
+        def entry(phrase):
+            item = state.get(phrase, {})
+            if item.get("open"):
+                return {"open": True, "label": "In use now"}
+            last = item.get("last")
+            if not last:
+                return {"open": False, "label": "Not matched yet"}
+            moment = datetime.fromtimestamp(last)
+            day = "" if moment.date() == datetime.now().date() else f"{moment.day} {moment:%b} "
+            return {"open": False, "label": f"Last matched {day}{moment:%H:%M}"}
+
+        return [entry(p) for p in phrases]
+
+    @Slot(str, result="QVariantMap")
+    def addExclusion(self, phrase):
+        phrase = phrase.strip()
+        values = config.load()
+        if not phrase:
+            return {"ok": False, "message": "Nothing to exclude"}
+        if any(phrase.casefold() == existing.casefold() for existing in values["excluded"]):
+            return {"ok": True, "message": f"Already in Excluded titles: {phrase}"}
+        values["excluded"].append(phrase)
+        result = self.saveSettings(values)
+        if not result["ok"]:
+            return result
+        return {"ok": True, "message": f"Added to Excluded titles: {phrase}. Applies to new records."}
 
     # Settings
 

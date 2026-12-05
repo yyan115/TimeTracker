@@ -36,7 +36,7 @@ from PySide6.QtCore import QPointF, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
 from lib import (APPIMAGE, OUT, Pointer, TestWindow, close_window, screenshot, activate, check, client, config, desktop_entry, finish,  # noqa: E402
-                 install_appimage, paths, pump, start_recorder, status, stop_recorder, store, today,
+                 install_appimage, paths, pump, set_settings, start_recorder, status, stop_recorder, store, today,
                  wait_for, window_with, windows)
 from activitylog import app as gui, integration  # noqa: E402
 
@@ -329,6 +329,32 @@ check("n7 only that entry is deleted",
 today_before = [r.start for r in store.read_day(paths.data_dir(), base)]
 check("n7 no row of today is doubled", len(today_before) == len(set(today_before)), str(today_before))
 
+print("== Excluding from History")
+
+
+def right_click_entry(app):
+    line = next(i for i in entry_lines() if i.property("app") == app)
+    QTest.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, middle(line, 0.4))
+    pump(0.8)
+
+
+right_click_entry("Game")
+shot("history-exclude-menu")
+click("excludeAppMenuItem")
+check("x a right click excludes the app", config.load()["excluded"] == ["Private Browsing", "Game"],
+      f"{config.load()['excluded']} {label('historyMessage')}")
+right_click_entry("Chat")
+click("excludeTitleMenuItem")
+check("x a right click excludes the title", config.load()["excluded"][-1] == "# general — Chat",
+      str(config.load()["excluded"]))
+check("x it says what was added", label("historyMessage").startswith("Added to Excluded titles: # general — Chat"),
+      label("historyMessage"))
+right_click_entry("Chat")
+click("excludeTitleMenuItem")
+check("x the same entry is not added twice",
+      len(config.load()["excluded"]) == 3 and label("historyMessage").startswith("Already"), label("historyMessage"))
+set_settings(excluded=["Private Browsing"])
+
 click("deleteButton")
 check("7 Delete asks for confirmation", find("confirmDeleteButton") is not None)
 shot("history-delete")
@@ -539,6 +565,101 @@ click("addExcludedButton")
 check("7 the Add button adds an entry", "notes" in config.load()["excluded"])
 scroll_to_end()
 click("removeExcluded_1")
+scroll_to_end()
+
+print("== Choosing what to exclude")
+
+
+def choices():
+    found = sorted((i for i in items() if i.objectName() == "choice" and i.isVisible()), key=lambda i: i.y())
+    return found
+
+
+def choice(text):
+    return next(i for i in choices() if i.property("text") == text)
+
+
+def shown_choices():
+    return [i.property("text") for i in choices()]
+
+
+def vertical(item):
+    top = item.mapToScene(QPointF(0, 0)).y()
+    return top, top + item.height()
+
+
+def clear_of_field():
+    """Whether the visible list, not counting rows clipped away, leaves the field uncovered."""
+    field_top, field_bottom = vertical(find("excludedFieldInput"))
+    view = find("excludedFieldList")
+    if view is None or not choices():
+        return False
+    top, bottom = vertical(view)
+    return bottom <= field_top + 1 or top >= field_bottom - 1
+
+
+def excluded_state(index):
+    item = find(f"excludedState_{index}")
+    return item.property("text") if item else None
+
+
+check("x an entry that never matched says so", excluded_state(0) == "Not matched yet", excluded_state(0))
+click("excludedFieldOpen")
+offered = shown_choices()
+check("x the list offers apps and recent titles", "Game" in offered and "Editor" in offered
+      and "Space Quest, level 12" in offered, str(offered))
+check("x near the bottom of the window the list opens without covering the field", clear_of_field(),
+      f"list {vertical(find('excludedFieldList'))} field {vertical(find('excludedFieldInput'))}")
+shot("settings-picker")
+click("excludedFieldOpen")
+check("x the list closes again", not choices())
+type_into("excludedField", "space", submit=False)
+pump(1)
+offered = shown_choices()
+check("x typing narrows the list", offered and all("space" in t.casefold() for t in offered), str(offered))
+hint = label("excludedFieldHint") or ""
+check("x the effect is shown with the list, before adding",
+      hint.startswith("Matches 1 title") and "In use now" in hint and label("exclusionPreview") == hint, hint)
+
+
+check("x the list does not cover the field", clear_of_field())
+shot("settings-picker-typed")
+press(Qt.Key.Key_Down)
+press(Qt.Key.Key_Return)
+pump(0.5)
+check("x arrow keys and Enter choose an entry",
+      find("excludedFieldInput").property("text") == offered[0] and not choices()
+      and config.load()["excluded"] == ["Private Browsing"], find("excludedFieldInput").property("text"))
+press(Qt.Key.Key_Return)
+pump(1)
+check("x Enter then adds it", config.load()["excluded"] == ["Private Browsing", "Space Quest, level 12"],
+      str(config.load()["excluded"]))
+check("x an entry that matches an open window is marked In use now",
+      wait_for(lambda: excluded_state(1) == "In use now", 8), excluded_state(1))
+dot = find("excludedDot_1").property("color")
+check("x its mark is green", dot.green() > dot.red() and dot.green() > dot.blue(), dot.name())
+click("excludedFieldOpen")
+click(choice("Editor"))
+check("x a click chooses an entry", find("excludedFieldInput").property("text") == "Editor" and not choices())
+click("addExcludedButton")
+check("x the chosen app is added and in use", config.load()["excluded"][-1] == "Editor"
+      and wait_for(lambda: excluded_state(2) == "In use now", 8), f"{config.load()['excluded']} {excluded_state(2)}")
+scroll_to_end()
+shot("settings-exclusion-active")
+game.close()
+check("x after the window closes the entry says when it last matched",
+      wait_for(lambda: (excluded_state(1) or "").startswith("Last matched "), 20), excluded_state(1))
+shot("settings-exclusion-last")
+click("removeExcluded_2")
+click("removeExcluded_1")
+check("x entries can be removed", config.load()["excluded"] == ["Private Browsing"])
+scroll_to("reminderMatch")
+click("reminderMatchOpen")
+click(choice("Chat"))
+check("x reminders offer the same choices", find("reminderMatchInput").property("text") == "Chat"
+      and (label("reminderPreview") or "").startswith("Matches app Chat"), label("reminderPreview"))
+shot("settings-reminder-picker")
+type_into("reminderMatch", "", submit=False)
 scroll_to_end()
 before = {w["title"] for w in windows()}
 click("openFolderButton")

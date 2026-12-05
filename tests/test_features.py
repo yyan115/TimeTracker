@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import support
-from activitylog import appearance, appnames, config, history, integration, paths, reminders, store
+from activitylog import appearance, appnames, config, history, integration, paths, reminders, store, suggestions
 
 TODAY = date(2026, 12, 5)
 
@@ -291,6 +291,68 @@ class AppearanceTests(support.TemporaryHome):
 
     def test_zoom_levels(self):
         self.assertEqual([appearance.nearest_level(z) for z in (0.1, 1.04, 1.2, 9)], [0.7, 1.0, 1.25, 2.0])
+
+
+class SuggestionTests(support.TemporaryHome):
+    def setUp(self):
+        super().setUp()
+        self.data = paths.ensure_private(paths.data_dir())
+        self.add(TODAY, row(TODAY, 9, 0, 600, "Editor", "notes"), row(TODAY, 10, 0, 60, "Browser", "Cats - VideoSite"),
+                 row(TODAY, 11, 0, 60, "Browser", ""), row(TODAY, 12, 0, 30, "Browser", "Dogs - videosite"))
+        self.add(TODAY - timedelta(days=29), row(TODAY - timedelta(days=29), 9, 0, 5, "Game", "Level"))
+        self.add(TODAY - timedelta(days=30), row(TODAY - timedelta(days=30), 9, 0, 5, "Old App", "Old title"))
+        self.known = suggestions.build(self.data, TODAY, [("Chat", "general")])
+
+    def add(self, day, *rows):
+        store.day_path(self.data, day).write_bytes(store.header() + b"".join(store.encode(r) for r in rows))
+
+    def test_apps_by_use_then_titles_by_recency(self):
+        offered = suggestions.suggest(self.known, "")
+        self.assertEqual([c["text"] for c in offered if c["kind"] == "App"], ["Editor", "Browser", "Game", "Chat"])
+        self.assertEqual([c["text"] for c in offered if c["kind"] == "Title"],
+                         ["general", "Dogs - videosite", "Cats - VideoSite", "notes", "Level"])
+
+    def test_typing_narrows_the_list_without_case(self):
+        self.assertEqual([c["text"] for c in suggestions.suggest(self.known, "VIDEO")],
+                         ["Dogs - videosite", "Cats - VideoSite"])
+        self.assertEqual(suggestions.suggest(self.known, "old"), [])
+
+    def test_the_effect_of_a_word_is_described_before_adding_it(self):
+        self.assertEqual(suggestions.describe_match(self.known, "videosite"),
+                         "Matches 2 titles in the last 30 days")
+        self.assertEqual(suggestions.describe_match(self.known, "Browser", True),
+                         "Matches app Browser in the last 30 days · In use now")
+        self.assertEqual(suggestions.describe_match(self.known, "o"),
+                         "Matches apps Browser, Editor and 3 titles in the last 30 days")
+        self.assertEqual(suggestions.describe_match(self.known, "nothing"), "No match in the last 30 days")
+        self.assertEqual(suggestions.describe_match(self.known, "  "), "")
+
+
+class ExclusionStateTests(support.TemporaryHome):
+    def test_matches_are_reported_remembered_and_forgotten_with_their_entry(self):
+        from PySide6.QtCore import QCoreApplication
+        from activitylog import recorder as module
+        from activitylog.engine import Window
+        self.application = QCoreApplication.instance() or QCoreApplication([])
+        recorder = module.Recorder(self.application)
+        recorder.publish = lambda immediately: None
+        recorder.settings["excluded"] = ["Private Browsing", "diary"]
+        recorder.engine.windows = [Window("1", "Editor", "editor", "My secret Diary", True)]
+        recorder.note_matches(1000.5)
+        state = json.loads(recorder.ExclusionState('["diary", "Private Browsing"]'))
+        self.assertEqual(state, {"diary": {"open": True, "last": 1000},
+                                 "Private Browsing": {"open": False, "last": None}})
+        recorder.save_matches()
+        self.assertEqual(config.load_state()["matched"], {"diary": 1000})
+        self.assertNotIn("secret", json.dumps(config.load_state()))
+        recorder.engine.windows = []
+        self.assertEqual(json.loads(recorder.ExclusionState('["diary"]'))["diary"], {"open": False, "last": 1000})
+        self.assertEqual(module.Recorder(self.application).matched, {"diary": 1000})
+        recorder.settings["excluded"] = ["other"]
+        recorder.matched_changed = True
+        recorder.save_matches()
+        self.assertEqual(config.load_state()["matched"], {})
+        self.assertEqual(recorder.ExclusionState("not json"), "{}")
 
 
 class AppNameTests(support.TemporaryHome):

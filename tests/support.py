@@ -5,6 +5,11 @@ import sys
 import tempfile
 import unittest
 
+# Unit tests must never reach the services of the real desktop, where an
+# installed recorder may be running.
+os.environ["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/nonexistent/unit-tests"
+os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = "unix:path=/nonexistent/unit-tests"
+
 SOURCE = Path(__file__).resolve().parents[1] / "src"
 sys.path.insert(0, str(SOURCE))
 sys.dont_write_bytecode = True

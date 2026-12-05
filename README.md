@@ -24,6 +24,11 @@ desktop.
 A reminder names an app or a title word and a number of minutes. One
 notification appears each day when that time is passed. Idle time counts.
 
+Both fields for Excluded titles and Reminders offer apps and titles from the last
+30 days, and show what a word matches before it is added. Each excluded entry
+shows **In use now** while an open window matches it, and otherwise when it last
+did. A right-click on a History entry can exclude its app or title.
+
 The recorder keeps running after the window is closed.
 
 To remove the program, turn off **Start with PC** and **Desktop widget**, then
@@ -59,6 +64,9 @@ beside it.
 ## Limits
 
 - Only the visible tab of each window is seen.
+- Private windows of Brave, Vivaldi and Chromium are not detected, because they
+  look the same as normal windows. Their titles are saved. Firefox and Zen write
+  "Private Browsing" in the title, so the default exclusion covers them.
 - Game controller input may not count as input.
 - The AppImage uses the system's Python 3 and PySide6.
 
@@ -70,6 +78,7 @@ beside it.
 | Recorder | `recorder.py`, `engine.py`, `store.py` | The only writer of records |
 | Window | `app.py`, `appearance.py`, `qml/` | Reads records and sends requests to the recorder |
 | Reminders | `reminders.py` | Decides which limits are passed. The recorder sends them with `notify-send` |
+| Choices | `suggestions.py` | Apps and titles offered for exclusions and reminders |
 | Widget | `widget/` | Reads the recorder's status file |
 | Switches | `integration.py` | Autostart entry, menu entry and widget placement |
 
