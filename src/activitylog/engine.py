@@ -101,6 +101,10 @@ class Engine:
             self.writer.put(self.day, self.current)
             self._last_checkpoint = now
 
+    def close_row(self, now):
+        """Completes the row being recorded. The next update starts a new one."""
+        self._close(now)
+
     def shutdown(self, now):
         self._close(now)
 

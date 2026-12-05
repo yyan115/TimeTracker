@@ -70,30 +70,44 @@ def load(root, key, today, search=""):
 
 
 def summarize(rows, search=""):
-    """Totals per app.
+    """Totals per app, with the titles inside each app.
 
-    `focused` is time in front, `noInput` is the part of it without mouse or
+    `focused` is time in front, `idle` is the part of it without mouse or
     keyboard input, and `background` is time open behind another app. With a
     search, background time is not counted because the rows are filtered.
     """
     apps = {}
-    total = no_input = 0
+    total = idle = 0
 
     def entry(name):
-        return apps.setdefault(name, {"app": name, "focused": 0, "noInput": 0, "background": 0})
+        return apps.setdefault(name, {"app": name, "focused": 0, "idle": 0, "background": 0, "titles": {}})
 
     for row in rows:
         item = entry(row.app)
+        title = item["titles"].setdefault(row.title, {"title": row.title, "focused": 0, "idle": 0})
         item["focused"] += row.seconds
+        title["focused"] += row.seconds
         total += row.seconds
         if not row.input:
-            item["noInput"] += row.seconds
-            no_input += row.seconds
+            item["idle"] += row.seconds
+            title["idle"] += row.seconds
+            idle += row.seconds
         if not search.strip():
             for name in row.also:
                 entry(name)["background"] += row.seconds
     ordered = sorted(apps.values(), key=lambda a: (-a["focused"], -a["background"], a["app"].casefold()))
-    return {"total": total, "noInput": no_input, "apps": ordered}
+    for item in ordered:
+        item["titles"] = sorted(item["titles"].values(), key=lambda t: (-t["focused"], t["title"].casefold()))
+    return {"total": total, "idle": idle, "apps": ordered}
+
+
+def export_name(key, today):
+    """The suggested file name for an export, naming the dates it covers."""
+    kind, _, value = key.partition(":")
+    if kind in ("month", "day"):
+        return f"activity-{value}.csv"
+    spans = {"today": [today], "yesterday": [today - timedelta(days=1)], "week": [today - timedelta(days=6), today]}
+    return "activity-" + "_to_".join(d.isoformat() for d in spans.get(key, [today])) + ".csv"
 
 
 def export(rows, destination):

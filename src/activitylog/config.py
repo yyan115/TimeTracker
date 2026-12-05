@@ -7,6 +7,7 @@ from . import paths
 TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 MODES = ("all", "hours", "off")
 AUTO_DELETE_CHOICES = (0, 7, 30, 90, 365)
+MAX_REMINDERS = 50
 
 
 def defaults():
@@ -17,6 +18,8 @@ def defaults():
         "autoDeleteDays": 0,
         "excluded": ["Private Browsing"],
         "idleSeconds": 300,
+        # Each is {"match": app name or title word, "minutes": limit per day}.
+        "reminders": [],
     }
 
 
@@ -55,6 +58,18 @@ def sanitize(raw):
     # The recorder can revise at most the last two hours of rows.
     if isinstance(idle, (int, float)) and not isinstance(idle, bool) and 1 <= idle <= 3600:
         result["idleSeconds"] = int(idle)
+    reminders = raw.get("reminders")
+    if isinstance(reminders, list):
+        for item in reminders:
+            if len(result["reminders"]) >= MAX_REMINDERS or not isinstance(item, dict):
+                continue
+            match, minutes = item.get("match"), item.get("minutes")
+            if (not isinstance(match, str) or not match.strip() or isinstance(minutes, bool)
+                    or not isinstance(minutes, (int, float)) or not 1 <= minutes <= 1440):
+                continue
+            entry = {"match": match.strip()[:200], "minutes": int(minutes)}
+            if entry not in result["reminders"]:
+                result["reminders"].append(entry)
     return result
 
 
@@ -76,11 +91,21 @@ def save(settings):
     return clean
 
 
-def load_paused():
+def load_state():
+    """What the recorder remembers between runs: pause and reminders already shown."""
     state = _read(paths.config_dir() / "state.json")
-    return bool(isinstance(state, dict) and state.get("paused"))
+    return state if isinstance(state, dict) else {}
+
+
+def update_state(**changes):
+    paths.ensure_private(paths.config_dir())
+    state = {**load_state(), **changes}
+    paths.write_atomic(paths.config_dir() / "state.json", json.dumps(state) + "\n")
+
+
+def load_paused():
+    return bool(load_state().get("paused"))
 
 
 def save_paused(paused):
-    paths.ensure_private(paths.config_dir())
-    paths.write_atomic(paths.config_dir() / "state.json", json.dumps({"paused": bool(paused)}) + "\n")
+    update_state(paused=bool(paused))

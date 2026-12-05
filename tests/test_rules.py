@@ -113,6 +113,14 @@ class SettingsTests(support.TemporaryHome):
         self.assertEqual(config.sanitize(broken), config.defaults())
         self.assertEqual(config.sanitize([1]), config.defaults())
 
+    def test_reminders_are_checked(self):
+        raw = {"reminders": [{"match": " Videos ", "minutes": 45}, {"match": "Videos", "minutes": 45},
+                             {"match": "", "minutes": 5}, {"match": "x", "minutes": 0}, {"match": "y", "minutes": True},
+                             {"match": "z"}, "text", {"match": "Game", "minutes": 90.7}]}
+        self.assertEqual(config.sanitize(raw)["reminders"],
+                         [{"match": "Videos", "minutes": 45}, {"match": "Game", "minutes": 90}])
+        self.assertEqual(config.defaults()["reminders"], [])
+
     def test_pause_state_persists(self):
         self.assertFalse(config.load_paused())
         config.save_paused(True)

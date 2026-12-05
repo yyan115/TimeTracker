@@ -17,6 +17,10 @@ ScrollView {
     readonly property var modeKeys: ["all", "hours", "off"]
     readonly property var deleteChoices: [0, 7, 30, 90, 365]
     readonly property var deleteLabels: ["Off", "After 7 days", "After 30 days", "After 90 days", "After 1 year"]
+    readonly property var idleChoices: [180, 300, 600, 900, 1800]
+    readonly property var idleLabels: ["3 minutes", "5 minutes", "10 minutes", "15 minutes", "30 minutes"]
+    readonly property var themeKeys: ["system", "light", "dark"]
+    readonly property int unit: appearance.unit
 
     function reload() {
         values = backend.settings();
@@ -54,6 +58,20 @@ ScrollView {
         }
         change(function (next) { next.excluded.push(phrase); });
         excludedField.text = "";
+    }
+
+    function addReminder() {
+        var match = reminderMatch.text.trim();
+        if (match === "") {
+            return;
+        }
+        var minutes = reminderMinutes.value;
+        change(function (next) { next.reminders.push({ match: match, minutes: minutes }); });
+        reminderMatch.text = "";
+    }
+
+    function idleText(seconds) {
+        return seconds % 60 === 0 ? seconds / 60 + " minutes" : seconds + " seconds";
     }
 
     contentWidth: availableWidth
@@ -98,6 +116,39 @@ ScrollView {
         }
 
         Kirigami.Separator { Layout.fillWidth: true }
+        Kirigami.Heading { level: 4; text: "Appearance" }
+        RowLayout {
+            Label { text: "Theme" }
+            ComboBox {
+                objectName: "themeCombo"
+                Layout.preferredWidth: page.unit * 9
+                model: ["System", "Light", "Dark"]
+                currentIndex: page.themeKeys.indexOf(appearance.theme)
+                onActivated: function (index) {
+                    appearance.setTheme(page.themeKeys[index]);
+                    currentIndex = Qt.binding(function () { return page.themeKeys.indexOf(appearance.theme); });
+                }
+            }
+        }
+        RowLayout {
+            Label { text: "Text size" }
+            ComboBox {
+                objectName: "zoomCombo"
+                Layout.preferredWidth: page.unit * 7
+                model: appearance.zoomLevels.map(function (level) { return Math.round(level * 100) + "%"; })
+                currentIndex: appearance.zoomLevels.indexOf(appearance.zoom)
+                onActivated: function (index) {
+                    appearance.setZoom(appearance.zoomLevels[index]);
+                    currentIndex = Qt.binding(function () { return appearance.zoomLevels.indexOf(appearance.zoom); });
+                }
+            }
+            Label {
+                text: "Ctrl + scroll, Ctrl + plus, Ctrl + minus, Ctrl + 0"
+                opacity: 0.7
+            }
+        }
+
+        Kirigami.Separator { Layout.fillWidth: true }
         Kirigami.Heading { level: 4; text: "Recording hours" }
         GridLayout {
             columns: 5
@@ -119,9 +170,29 @@ ScrollView {
             TextField {
                 objectName: "dayStartField"
                 readonly property var source: function () { return page.values ? page.values.dayStart : ""; }
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 5
+                Layout.preferredWidth: page.unit * 5
                 text: source()
                 onEditingFinished: page.setTime(this, page.values.dayStart, function (next, value) { next.dayStart = value; })
+            }
+        }
+        RowLayout {
+            Label { text: "Idle after" }
+            ComboBox {
+                objectName: "idleCombo"
+                Layout.preferredWidth: page.unit * 9
+                model: page.idleLabels
+                currentIndex: page.values ? page.idleChoices.indexOf(page.values.idleSeconds) : 1
+                displayText: currentIndex < 0 && page.values ? page.idleText(page.values.idleSeconds) : currentText
+                onActivated: function (index) {
+                    page.change(function (next) { next.idleSeconds = page.idleChoices[index]; });
+                    currentIndex = Qt.binding(function () {
+                        return page.values ? page.idleChoices.indexOf(page.values.idleSeconds) : 1;
+                    });
+                }
+            }
+            Label {
+                text: "without mouse or keyboard input"
+                opacity: 0.7
             }
         }
 
@@ -132,7 +203,7 @@ ScrollView {
             ComboBox {
                 id: autoDelete
                 objectName: "autoDeleteCombo"
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                Layout.preferredWidth: page.unit * 10
                 model: page.deleteLabels
                 currentIndex: page.values ? page.deleteChoices.indexOf(page.values.autoDeleteDays) : 0
                 displayText: currentIndex < 0 && page.values ? "After " + page.values.autoDeleteDays + " days" : currentText
@@ -170,6 +241,62 @@ ScrollView {
         }
 
         Kirigami.Separator { Layout.fillWidth: true }
+        Kirigami.Heading { level: 4; text: "Reminders" }
+        Label {
+            Layout.fillWidth: true
+            text: "One notification a day when an app or title has been in front for the set time. Idle time is included."
+            wrapMode: Text.Wrap
+            opacity: 0.7
+        }
+        Repeater {
+            model: page.values ? page.values.reminders : []
+            delegate: RowLayout {
+                required property var modelData
+                required property int index
+                Label {
+                    Layout.preferredWidth: Math.min(page.unit * 18, page.width * 0.5)
+                    text: modelData.match + " · " + modelData.minutes + (modelData.minutes === 1 ? " minute" : " minutes") + " a day"
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
+                }
+                ToolButton {
+                    objectName: "removeReminder_" + index
+                    icon.name: "list-remove"
+                    text: "Remove"
+                    onClicked: {
+                        var position = index;
+                        page.change(function (next) { next.reminders.splice(position, 1); });
+                    }
+                }
+            }
+        }
+        RowLayout {
+            TextField {
+                id: reminderMatch
+                objectName: "reminderMatch"
+                Layout.preferredWidth: Math.min(page.unit * 18, page.width * 0.4)
+                placeholderText: "App name or title word"
+                onAccepted: page.addReminder()
+            }
+            SpinBox {
+                id: reminderMinutes
+                objectName: "reminderMinutes"
+                from: 1
+                to: 1440
+                value: 45
+                stepSize: 5
+                editable: true
+            }
+            Label { text: "minutes a day" }
+            Button {
+                objectName: "addReminderButton"
+                text: "Add"
+                icon.name: "list-add"
+                onClicked: page.addReminder()
+            }
+        }
+
+        Kirigami.Separator { Layout.fillWidth: true }
         Kirigami.Heading { level: 4; text: "Excluded titles" }
         Label {
             Layout.fillWidth: true
@@ -183,7 +310,7 @@ ScrollView {
                 required property string modelData
                 required property int index
                 Label {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                    Layout.preferredWidth: Math.min(page.unit * 18, page.width * 0.5)
                     text: modelData
                     elide: Text.ElideRight
                     textFormat: Text.PlainText
@@ -203,7 +330,7 @@ ScrollView {
             TextField {
                 id: excludedField
                 objectName: "excludedField"
-                Layout.preferredWidth: Kirigami.Units.gridUnit * 18
+                Layout.preferredWidth: Math.min(page.unit * 18, page.width * 0.5)
                 placeholderText: "Title or app name"
                 onAccepted: page.addExcluded()
             }
@@ -229,7 +356,7 @@ ScrollView {
         ComboBox {
             property int day
             objectName: "dayMode_" + day
-            implicitWidth: Kirigami.Units.gridUnit * 9
+            implicitWidth: page.unit * 9
             model: ["All day", "Set hours", "Off"]
             currentIndex: page.values ? page.modeKeys.indexOf(page.values.days[day].mode) : 0
             onActivated: function (index) {
@@ -247,7 +374,7 @@ ScrollView {
             property int day
             objectName: "dayFrom_" + day
             readonly property var source: function () { return page.values ? page.values.days[day].from : ""; }
-            implicitWidth: Kirigami.Units.gridUnit * 5
+            implicitWidth: page.unit * 5
             enabled: !!page.values && page.values.days[day].mode === "hours"
             text: source()
             onEditingFinished: {
@@ -269,7 +396,7 @@ ScrollView {
             property int day
             objectName: "dayTo_" + day
             readonly property var source: function () { return page.values ? page.values.days[day].to : ""; }
-            implicitWidth: Kirigami.Units.gridUnit * 5
+            implicitWidth: page.unit * 5
             enabled: !!page.values && page.values.days[day].mode === "hours"
             text: source()
             onEditingFinished: {
@@ -286,7 +413,7 @@ ScrollView {
         modal: true
         parent: Overlay.overlay
         anchors.centerIn: parent
-        width: Kirigami.Units.gridUnit * 24
+        width: Math.min(page.unit * 24, parent.width * 0.9)
         Label {
             width: parent.width
             wrapMode: Text.Wrap

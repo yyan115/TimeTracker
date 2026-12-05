@@ -7,10 +7,11 @@ import signal
 import sys
 import time
 
-from PySide6.QtCore import ClassInfo, QCoreApplication, QObject, QSocketNotifier, QTimer, SLOT, Slot
+from PySide6.QtCore import ClassInfo, QCoreApplication, QObject, QProcess, QSocketNotifier, QTimer, SLOT, Slot
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
-from . import RECORDER_PATH, RECORDER_SERVICE, VERSION, config, history, paths, schedule, store, wayland
+from . import (APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, VERSION, config, history, paths, reminders,
+               schedule, store, wayland)
 from .appnames import AppNames
 from .engine import DESKTOP, Engine, Window
 
@@ -19,27 +20,32 @@ KWIN_SCRIPT_NAME = "activity-log-windows"
 REPORT_TIMEOUT = 5.0
 MAX_REPORT = 2_000_000
 STATUS_SECONDS = 10.0
+REMINDER_SECONDS = 5.0
 
 
 class Totals:
-    """Focused seconds per app for one day."""
+    """Focused seconds per app, and per app and title, for one day."""
 
     def __init__(self, root):
         self.root = root
         self.day = None
         self.apps = {}
+        self.entries = {}
         self._previous = None
 
     def load(self, day):
         self.day = day
         self.apps = {}
+        self.entries = {}
         for row in store.read_day(self.root, day):
-            self.apps[row.app] = self.apps.get(row.app, 0) + row.seconds
+            self.add(day, row)
         self._previous = None
 
     def add(self, day, row, sign=1):
         if day == self.day:
             self.apps[row.app] = self.apps.get(row.app, 0) + sign * row.seconds
+            entry = (row.app, row.title)
+            self.entries[entry] = self.entries.get(entry, 0) + sign * row.seconds
 
     def latest_before(self, day):
         """Totals of the most recent earlier day with records."""
@@ -90,6 +96,7 @@ class Recorder(QObject):
         self.last_status = ""
         self.last_status_time = 0.0
         self.retention_day = None
+        self.last_reminder_check = 0.0
 
     # Setup
 
@@ -259,7 +266,41 @@ class Recorder(QObject):
         day = self.today(now)
         if day != self.retention_day:
             self.apply_retention()
+        if monotonic - self.last_reminder_check >= REMINDER_SECONDS:
+            self.last_reminder_check = monotonic
+            self.check_reminders(now)
         self.publish(False)
+
+    # Reminders
+
+    def check_reminders(self, now):
+        if not self.settings["reminders"] or self.engine.state(now) != "recording":
+            return
+        today = self.today(now)
+        if self.totals.day != today:
+            self.totals.load(today)
+        seconds = dict(self.totals.entries)
+        current = self.engine.current
+        if current is not None and self.engine.day == today:
+            entry = (current.app, current.title)
+            seconds[entry] = seconds.get(entry, 0) + max(0, int(now) - current.start)
+        state = config.load_state().get("reminded")
+        state = state if isinstance(state, dict) and state.get("day") == today.isoformat() else {}
+        shown = set(state.get("keys", []))
+        reached = reminders.due(self.settings["reminders"], seconds, shown)
+        for reminder in reached:
+            self.notify(*reminders.message(reminder))
+            shown.add(reminders.key(reminder))
+        if reached:
+            config.update_state(reminded={"day": today.isoformat(), "keys": sorted(shown)})
+
+    def notify(self, summary, body):
+        started = QProcess.startDetached("notify-send", [f"--app-name={APP_NAME}", f"--icon={DESKTOP_ID}",
+                                                         "--", summary, body])
+        if started[0] if isinstance(started, tuple) else started:
+            self.problems.pop("notify", None)
+        else:
+            self.problems["notify"] = "Reminders need notify-send, which could not be started."
 
     def today(self, now=None):
         return schedule.logical_date(datetime.fromtimestamp(now or time.time()), self.settings["dayStart"])
@@ -269,7 +310,7 @@ class Recorder(QObject):
         expired = history.expired_days(self.data, today, self.settings["autoDeleteDays"])
         if expired:
             store.delete_days(self.data, expired)
-            self.writer.reset()
+            self.writer.forget(expired)
             self.totals.invalidate()
 
     # Status
@@ -399,12 +440,33 @@ class Recorder(QObject):
         if self.engine.day in days:
             self.engine.drop_current()
         removed = store.delete_days(self.data, days)
-        self.writer.reset()
+        self.writer.forget(days)
         self.totals.invalidate()
         self.engine.update(now)
         self.last_status_time = 0.0
         self.publish(True)
         return removed
+
+    @Slot(str, result=bool)
+    def DeleteEntry(self, text):
+        try:
+            entry = json.loads(text)
+            start, app, title = int(entry["start"]), str(entry["app"]), str(entry["title"])
+        except (ValueError, TypeError, KeyError):
+            return False
+        now = time.time()
+        day = store.find_row(self.data, start, app, title)
+        if day is None:
+            return False
+        if day == self.engine.day:
+            self.engine.close_row(now)  # The file is rewritten below.
+        found = store.delete_row(self.data, day, start, app, title)
+        self.writer.forget([day])
+        self.totals.invalidate()
+        self.engine.update(now)
+        self.last_status_time = 0.0
+        self.publish(True)
+        return found
 
     @Slot()
     def Quit(self):

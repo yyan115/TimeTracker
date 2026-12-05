@@ -100,6 +100,13 @@ def list_days(root):
     return sorted(days)
 
 
+def _parse(line):
+    try:
+        return decode(next(csv.reader([line])))
+    except (csv.Error, StopIteration):
+        return None
+
+
 def read_day(root, day):
     """Rows of one day. Damaged lines, such as after a power cut, are skipped."""
     try:
@@ -109,16 +116,40 @@ def read_day(root, day):
         return []
     rows = []
     for line in lines[1:]:
-        if not line:
-            continue
-        try:
-            fields = next(csv.reader([line]))
-        except (csv.Error, StopIteration):
-            continue
-        row = decode(fields)
+        row = _parse(line) if line else None
         if row:
             rows.append(row)
     return rows
+
+
+def find_row(root, start, app, title):
+    """The day file that holds an entry, or None."""
+    about = date.fromtimestamp(start)
+    for day in list_days(root):
+        if abs((day - about).days) <= 1:
+            if any((r.start, r.app, r.title) == (start, app, title) for r in read_day(root, day)):
+                return day
+    return None
+
+
+def delete_row(root, day, start, app, title):
+    """Removes one entry from a day file. Every other line is kept as it is."""
+    path = day_path(root, day)
+    try:
+        lines = path.read_bytes().split(b"\n")
+    except FileNotFoundError:
+        return False
+    for index in range(1, len(lines)):
+        row = _parse(lines[index].decode("utf-8", "replace")) if lines[index] else None
+        if row and (row.start, row.app, row.title) == (start, app, title):
+            del lines[index]
+            temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(descriptor, "wb") as handle:
+                handle.write(b"\n".join(lines))
+            os.replace(temporary, path)
+            return True
+    return False
 
 
 class _DayFile:
@@ -170,8 +201,14 @@ class Writer:
         self.root = root
         self.files = {}
 
-    def reset(self):
-        self.files.clear()
+    def forget(self, days):
+        """Drops what is known about files that were changed or removed.
+
+        Files of other days keep their state, so the row being recorded in one
+        of them is not written twice.
+        """
+        for day in days:
+            self.files.pop(day, None)
 
     def _file(self, day):
         handle = self.files.get(day)

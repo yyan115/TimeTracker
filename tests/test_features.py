@@ -1,12 +1,14 @@
 """History, app names, the network block and the two switches."""
 from datetime import date, datetime, timedelta
+import json
 import os
 import subprocess
 import sys
 import unittest
+from unittest.mock import patch
 
 import support
-from activitylog import appnames, history, integration, paths, store
+from activitylog import appearance, appnames, config, history, integration, paths, reminders, store
 
 TODAY = date(2026, 12, 5)
 
@@ -54,10 +56,42 @@ class HistoryTests(support.TemporaryHome):
 
     def test_totals(self):
         summary = history.summarize(history.load(self.data, "week", TODAY))
-        self.assertEqual((summary["total"], summary["noInput"]), (270, 90))
-        self.assertEqual(summary["apps"], [
-            {"app": "Editor", "focused": 180, "noInput": 0, "background": 90},
-            {"app": "Game", "focused": 90, "noInput": 90, "background": 180}])
+        self.assertEqual((summary["total"], summary["idle"]), (270, 90))
+        self.assertEqual([{k: v for k, v in a.items() if k != "titles"} for a in summary["apps"]], [
+            {"app": "Editor", "focused": 180, "idle": 0, "background": 90},
+            {"app": "Game", "focused": 90, "idle": 90, "background": 180}])
+
+    def test_each_app_lists_the_time_of_its_titles(self):
+        rows = [row(TODAY, 9, 0, 10, "Terminal", "one"), row(TODAY, 9, 1, 50, "Terminal", "two"),
+                row(TODAY, 9, 2, 20, "Terminal", "one", input=False), row(TODAY, 9, 3, 5, "Terminal", "")]
+        app = history.summarize(rows)["apps"][0]
+        self.assertEqual((app["focused"], app["idle"]), (85, 20))
+        self.assertEqual(app["titles"], [{"title": "two", "focused": 50, "idle": 0},
+                                         {"title": "one", "focused": 30, "idle": 20},
+                                         {"title": "", "focused": 5, "idle": 0}])
+
+    def test_export_names_carry_the_dates(self):
+        names = {key: history.export_name(key, TODAY)
+                 for key in ("today", "yesterday", "week", "month:2026-11", "day:2026-10-30")}
+        self.assertEqual(names, {
+            "today": "activity-2026-12-05.csv", "yesterday": "activity-2026-12-04.csv",
+            "week": "activity-2026-11-29_to_2026-12-05.csv", "month:2026-11": "activity-2026-11.csv",
+            "day:2026-10-30": "activity-2026-10-30.csv"})
+
+    def test_one_entry_is_deleted_and_the_other_lines_are_kept(self):
+        path = store.day_path(self.data, TODAY)
+        with open(path, "ab") as handle:
+            handle.write(b"a line added by hand\n")
+        before = path.read_bytes().split(b"\n")
+        target = store.read_day(self.data, TODAY)[1]
+        day = store.find_row(self.data, target.start, target.app, target.title)
+        self.assertEqual(day, TODAY)
+        self.assertTrue(store.delete_row(self.data, day, target.start, target.app, target.title))
+        after = path.read_bytes().split(b"\n")
+        self.assertEqual(after, before[:2] + before[3:])
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertFalse(store.delete_row(self.data, day, target.start, target.app, target.title))
+        self.assertIsNone(store.find_row(self.data, target.start, target.app, "another title"))
 
     def test_search_matches_app_and_title(self):
         self.assertEqual([r.app for r in history.load(self.data, "today", TODAY, "LEVEL")], ["Game"])
@@ -129,6 +163,116 @@ class ReporterTests(support.TemporaryHome):
         calls.clear()
         recorder.attach_script()
         self.assertEqual(calls, ["isScriptLoaded"])
+
+
+class RecorderRequestTests(support.TemporaryHome):
+    """Requests that change files while a row is being recorded."""
+
+    def setUp(self):
+        super().setUp()
+        from PySide6.QtCore import QCoreApplication
+        from activitylog import recorder as module
+        from activitylog.engine import Window
+        self.application = QCoreApplication.instance() or QCoreApplication([])
+        self.recorder = module.Recorder(self.application)
+        self.recorder.publish = lambda immediately: None
+        self.now = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
+        self.window = Window("1", "Editor", "editor", "notes", True)
+        clock = patch.object(module.time, "time", lambda: self.now)
+        clock.start()
+        self.addCleanup(clock.stop)
+        self.today = datetime.fromtimestamp(self.now).date()
+        self.recorder.engine.set_windows(self.now, [self.window])
+        self.run_for(10)
+
+    def run_for(self, seconds):
+        for _ in range(seconds):
+            self.now += 1
+            self.recorder.engine.tick(self.now)
+
+    def stored(self, day=None):
+        return store.read_day(paths.data_dir(), day or self.today)
+
+    def old_day(self, days_ago):
+        day = self.today - timedelta(days=days_ago)
+        store.day_path(paths.data_dir(), day).write_bytes(store.header() + store.encode(row(day, 9, 0, 60, "Game")))
+        return day
+
+    def test_deleting_another_day_does_not_count_the_current_row_twice(self):
+        old = self.old_day(1)
+        self.assertEqual(self.recorder.DeleteDays(f'["{old.isoformat()}"]'), 1)
+        self.run_for(10)
+        self.recorder.engine.shutdown(self.now)
+        self.assertEqual([r.seconds for r in self.stored()], [20])
+
+    def test_auto_delete_does_not_count_the_current_row_twice(self):
+        self.old_day(40)
+        self.recorder.settings["autoDeleteDays"] = 30
+        self.recorder.apply_retention()
+        self.run_for(10)
+        self.recorder.engine.shutdown(self.now)
+        self.assertEqual([r.seconds for r in self.stored()], [20])
+
+    def test_deleting_an_entry_of_an_older_day(self):
+        old = self.old_day(3)
+        entry = store.read_day(paths.data_dir(), old)[0]
+        self.assertTrue(self.recorder.DeleteEntry(json.dumps({"start": entry.start, "app": "Game", "title": ""})))
+        self.run_for(10)
+        self.recorder.engine.shutdown(self.now)
+        self.assertEqual(self.stored(old), [])
+        self.assertEqual([r.seconds for r in self.stored()], [20])
+
+    def test_deleting_the_entry_being_recorded_starts_a_new_one(self):
+        self.now += 0
+        current = self.recorder.engine.current
+        request = json.dumps({"start": current.start, "app": "Editor", "title": "notes"})
+        self.assertTrue(self.recorder.DeleteEntry(request))
+        deleted_at = int(self.now)
+        self.run_for(10)
+        self.recorder.engine.shutdown(self.now)
+        self.assertEqual([(r.start, r.seconds) for r in self.stored()], [(deleted_at, 10)])
+        self.assertFalse(self.recorder.DeleteEntry(request))
+        self.assertFalse(self.recorder.DeleteEntry("not json"))
+
+    def test_a_reminder_is_shown_once_a_day_when_the_limit_is_passed(self):
+        shown = []
+        self.recorder.notify = lambda summary, body: shown.append((summary, body))
+        self.recorder.settings["reminders"] = [{"match": "NOTES", "minutes": 1}]
+        self.recorder.check_reminders(self.now)
+        self.assertEqual(shown, [])
+        self.run_for(55)
+        self.recorder.check_reminders(self.now)
+        self.assertEqual(shown, [("Time limit reached", "NOTES: 1 minute today")])
+        self.run_for(60)
+        self.recorder.check_reminders(self.now)
+        self.assertEqual(len(shown), 1)
+        config.save_paused(True)  # Other state must not be lost.
+        self.assertEqual(config.load_state()["reminded"]["keys"], ["notes\n1"])
+        self.recorder.settings["reminders"] = [{"match": "notes", "minutes": 2}]  # A new limit applies again.
+        self.recorder.check_reminders(self.now)
+        self.assertEqual(shown[-1][1], "notes: 2 minutes today")
+
+
+class ReminderTests(unittest.TestCase):
+    def test_matching_app_names_and_titles_are_added_together(self):
+        totals = {("Browser", "Cooking - VideoSite"): 100, ("Player", "videosite clip"): 50, ("Editor", "notes"): 900}
+        wanted = [{"match": "VideoSite", "minutes": 2}, {"match": "editor", "minutes": 20}]
+        self.assertEqual(reminders.due(wanted, totals, set()), [wanted[0]])
+        self.assertEqual(reminders.due(wanted, totals, {reminders.key(wanted[0])}), [])
+        self.assertEqual(reminders.message({"match": "<b>&", "minutes": 45}),
+                         ("Time limit reached", "&lt;b&gt;&amp;: 45 minutes today"))
+
+
+class AppearanceTests(support.TemporaryHome):
+    def test_colour_schemes_are_read(self):
+        light, dark = (appearance.palette_from(appearance.SCHEMES[name]) for name in ("light", "dark"))
+        self.assertGreater(light.window().color().lightness(), 200)
+        self.assertLess(dark.window().color().lightness(), 60)
+        self.assertGreater(dark.windowText().color().lightness(), 200)
+        self.assertIsNone(appearance.palette_from(self.root / "missing.colors"))
+
+    def test_zoom_levels(self):
+        self.assertEqual([appearance.nearest_level(z) for z in (0.1, 1.04, 1.2, 9)], [0.7, 1.0, 1.25, 2.0])
 
 
 class AppNameTests(support.TemporaryHome):

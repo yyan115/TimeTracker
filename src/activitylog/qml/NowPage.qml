@@ -9,6 +9,7 @@ ColumnLayout {
     property var recorderStatus: ({})
     property var windows: ({ focused: null, others: [] })
     signal changed()
+    readonly property int unit: appearance.unit
 
     readonly property string state_: recorderStatus.state || "stopped"
     readonly property var stateLabels: ({
@@ -32,7 +33,7 @@ ColumnLayout {
         spacing: Kirigami.Units.smallSpacing
 
         Rectangle {
-            implicitWidth: Kirigami.Units.gridUnit * 0.6
+            implicitWidth: page.unit * 0.6
             implicitHeight: implicitWidth
             radius: width / 2
             color: page.state_ === "recording" ? Kirigami.Theme.positiveTextColor
@@ -104,7 +105,7 @@ ColumnLayout {
                 visible: !!page.recorderStatus.current
                 text: page.recorderStatus.current
                       ? "Since " + page.recorderStatus.current.sinceText + " · " + page.recorderStatus.current.duration
-                        + (page.recorderStatus.current.input ? "" : " · No input")
+                        + (page.recorderStatus.current.input ? "" : " · Idle")
                       : ""
                 opacity: 0.7
             }
@@ -127,10 +128,10 @@ ColumnLayout {
             delegate: RowLayout {
                 required property var modelData
                 width: others.width
-                height: Kirigami.Units.gridUnit * 1.6
+                height: page.unit * 1.6
                 spacing: Kirigami.Units.largeSpacing
                 Label {
-                    Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                    Layout.preferredWidth: Math.min(page.unit * 10, others.width * 0.3)
                     text: modelData.app
                     elide: Text.ElideRight
                     textFormat: Text.PlainText

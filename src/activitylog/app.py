@@ -16,6 +16,7 @@ from PySide6.QtWidgets import QApplication
 
 from . import (APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, VERSION, client, config, history, integration, paths,
                schedule, store)
+from .appearance import Appearance
 
 QML = Path(__file__).parent / "qml"
 
@@ -23,7 +24,7 @@ QML = Path(__file__).parent / "qml"
 class TimelineModel(QAbstractListModel):
     """Rows of the selected period, newest first."""
 
-    ROLES = ("day", "start", "end", "app", "title", "duration", "noInput", "also")
+    ROLES = ("day", "start", "end", "app", "title", "duration", "idle", "also", "stamp")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -55,11 +56,86 @@ class TimelineModel(QAbstractListModel):
             return datetime.fromtimestamp(getattr(row, name)).strftime("%H:%M:%S")
         if name == "duration":
             return history.format_duration(row.seconds)
-        if name == "noInput":
+        if name == "idle":
             return not row.input
+        if name == "stamp":
+            return str(row.start)  # Identifies the entry when it is deleted.
         if name == "also":
             return ", ".join(row.also)
         return getattr(row, name)
+
+
+class TotalsModel(QAbstractListModel):
+    """Totals per app. An app can be expanded to show the time of each title."""
+
+    ROLES = ("kind", "app", "label", "focused", "idle", "background", "share", "expandable", "expanded")
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.apps = []
+        self.longest = 1
+        self.open = set()
+        self.rows = []
+
+    def _text(self, seconds):
+        return history.format_duration(seconds) if seconds else ""
+
+    def _app_row(self, app):
+        return {"kind": "app", "app": app["app"], "label": app["app"], "focused": self._text(app["focused"]),
+                "idle": self._text(app["idle"]), "background": self._text(app["background"]),
+                "share": app["focused"] / self.longest, "expandable": any(t["title"] for t in app["titles"]),
+                "expanded": app["app"] in self.open}
+
+    def _title_rows(self, app):
+        return [{"kind": "title", "app": app["app"], "label": t["title"] or "No title",
+                 "focused": self._text(t["focused"]), "idle": self._text(t["idle"]), "background": "",
+                 "share": t["focused"] / self.longest, "expandable": False, "expanded": False}
+                for t in app["titles"]]
+
+    def set_apps(self, apps):
+        self.beginResetModel()
+        self.apps = apps
+        self.longest = max((a["focused"] for a in apps), default=0) or 1
+        self.rows = []
+        for app in apps:
+            self.rows.append(self._app_row(app))
+            if app["app"] in self.open:
+                self.rows.extend(self._title_rows(app))
+        self.endResetModel()
+
+    @Slot(str)
+    def toggle(self, name):
+        """Rows are inserted or removed so that the list keeps its position."""
+        index = next((i for i, r in enumerate(self.rows) if r["kind"] == "app" and r["app"] == name), None)
+        app = next((a for a in self.apps if a["app"] == name), None)
+        if index is None or app is None:
+            return
+        if name in self.open:
+            self.open.discard(name)
+            count = len(app["titles"])
+            self.beginRemoveRows(QModelIndex(), index + 1, index + count)
+            del self.rows[index + 1:index + 1 + count]
+            self.endRemoveRows()
+        else:
+            self.open.add(name)
+            added = self._title_rows(app)
+            self.beginInsertRows(QModelIndex(), index + 1, index + len(added))
+            self.rows[index + 1:index + 1] = added
+            self.endInsertRows()
+        self.rows[index] = self._app_row(app)
+        self.dataChanged.emit(self.index(index), self.index(index))
+
+    def rowCount(self, parent=QModelIndex()):
+        return 0 if parent.isValid() else len(self.rows)
+
+    def roleNames(self):
+        return {Qt.ItemDataRole.UserRole + i: QByteArray(name.encode()) for i, name in enumerate(self.ROLES)}
+
+    def data(self, index, role=Qt.ItemDataRole.DisplayRole):
+        number = role - Qt.ItemDataRole.UserRole
+        if not index.isValid() or not 0 <= number < len(self.ROLES):
+            return None
+        return self.rows[index.row()][self.ROLES[number]]
 
 
 def _plain(value):
@@ -71,6 +147,7 @@ class Backend(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._timeline = TimelineModel(self)
+        self._totals = TotalsModel(self)
 
     def _today(self):
         return schedule.logical_date(datetime.now(), config.load()["dayStart"])
@@ -78,6 +155,10 @@ class Backend(QObject):
     @Property(QObject, constant=True)
     def timeline(self):
         return self._timeline
+
+    @Property(QObject, constant=True)
+    def totals(self):
+        return self._totals
 
     @Property(str, constant=True)
     def dataPath(self):
@@ -133,19 +214,13 @@ class Backend(QObject):
         rows = history.load(paths.data_dir(), key, self._today(), search)
         summary = history.summarize(rows, search)
         self._timeline.set_rows(rows, config.load()["dayStart"])
-        longest = max((a["focused"] for a in summary["apps"]), default=0) or 1
+        self._totals.set_apps(summary["apps"])
+        return {"count": len(rows), "total": history.format_duration(summary["total"]),
+                "idle": history.format_duration(summary["idle"])}
 
-        def text(seconds):
-            return history.format_duration(seconds) if seconds else ""
-
-        return {
-            "count": len(rows),
-            "total": history.format_duration(summary["total"]),
-            "noInput": history.format_duration(summary["noInput"]),
-            "apps": [{"app": a["app"], "focused": text(a["focused"]),
-                      "noInput": text(a["noInput"]), "background": text(a["background"]),
-                      "share": a["focused"] / longest} for a in summary["apps"]],
-        }
+    @Slot(str, result=str)
+    def exportName(self, key):
+        return history.export_name(key, self._today())
 
     @Slot(str, str, QUrl, result="QVariantMap")
     def exportPeriod(self, key, search, destination):
@@ -172,6 +247,20 @@ class Backend(QObject):
         except (client.Unavailable, OSError) as error:
             return {"ok": False, "message": f"Delete failed. {error}"}
         return {"ok": True, "message": f"Deleted records for {removed} {'day' if removed == 1 else 'days'}"}
+
+    @Slot(str, str, str, result="QVariantMap")
+    def deleteEntry(self, stamp, app, title):
+        start = int(stamp)
+        try:
+            if client.running():
+                found = client.call("DeleteEntry", json.dumps({"start": start, "app": app, "title": title}),
+                                    timeout=30000)
+            else:
+                day = store.find_row(paths.data_dir(), start, app, title)
+                found = day is not None and store.delete_row(paths.data_dir(), day, start, app, title)
+        except (client.Unavailable, OSError) as error:
+            return {"ok": False, "message": f"Delete failed. {error}"}
+        return {"ok": bool(found), "message": "Entry deleted" if found else "The entry no longer exists"}
 
     # Settings
 
@@ -267,8 +356,13 @@ def create(application):
     """Builds the window. Returns the QML engine and backend."""
     engine = QQmlApplicationEngine()
     backend = Backend(engine)
+    appearance = Appearance(application, engine)
     engine.rootContext().setContextProperty("backend", backend)
+    engine.rootContext().setContextProperty("appearance", appearance)
     engine.load(QUrl.fromLocalFile(str(QML / "Main.qml")))
+    if engine.rootObjects():
+        engine.rootObjects()[0].installEventFilter(appearance)
+        appearance.apply()  # After loading, so the saved size applies once.
     return engine, backend
 
 
