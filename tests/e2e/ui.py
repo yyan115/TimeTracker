@@ -417,7 +417,8 @@ design.open_page("now")
 
 
 def text_height():
-    return find("stateLabel").height()
+    # A text that the layout shows at every size, named in design.py.
+    return find(design.TEXT_PROBE).height()
 
 
 normal = text_height()
