@@ -232,15 +232,17 @@ def background_colour(image, rect, scale):
     return ((value >> 16 & 255) / 255, (value >> 8 & 255) / 255, (value & 255) / 255)
 
 
-def check_contrast(image, window_width):
+def check_contrast(image, window_width, popups_only=False):
     problems = []
     scale = image.width() / window_width
     for item in texts():
         if not item.isEnabled() or marked(item, "decorative"):
             continue  # WCAG exempts controls that cannot be used.
+        if popups_only and layer(item) == 0:
+            continue  # The page behind a dialog is dimmed on purpose.
         colour = item.property("color")
         rect = clipped(item, painted(item))
-        if colour is None or rect.width() < 3 or rect.height() < 6 or layer(item) == -1:
+        if colour is None or rect.width() < 3 or rect.height() < 6:
             continue
         behind = background_colour(image, rect.adjusted(-2, 0, 2, 0), scale)
         if behind is None:
@@ -273,15 +275,18 @@ def check_alignment(groups):
                     for item in matches:
                         rect = scene_rect(item)
                         values.append((round(getattr(rect, edge)()), key))
+        # A table without its headings is drawn in another form for narrow windows.
+        if any(n.startswith("head") for n in names) and not any(k.startswith("head") for _, k in values):
+            continue
         if len(values) > 1 and max(v for v, _ in values) - min(v for v, _ in values) > 1:
             spread = ", ".join(f"{key}={value}" for value, key in sorted(values)[:3] + sorted(values)[-2:])
             problems.append(f"not aligned ({edge}): {spread}")
     return problems
 
 
-def audit(window, groups=(), contrast=True):
+def audit(window, groups=(), contrast=True, popups_only=False):
     width, height = window.width(), window.height()
     problems = check_texts(width, height) + check_controls(width, height) + check_alignment(groups)
     if contrast:
-        problems += check_contrast(window.grabWindow(), width)
+        problems += check_contrast(window.grabWindow(), width, popups_only)
     return sorted(set(problems))
