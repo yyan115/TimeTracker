@@ -88,6 +88,10 @@ def main():
     result = base / "exit-code"
     runner = base / "run.sh"
     runner.write_text("#!/bin/sh\n"
+                      # Helper programs started on demand must find this desktop's display, or
+                      # they crash. Core dumps are off so a crash leaves nothing on the system.
+                      "dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY\n"
+                      "ulimit -c 0\n"
                       f"{shlex.quote(sys.executable)} -u {shlex.quote(str(scenario))} "
                       f"> {shlex.quote(str(out / (scenario.stem + '.log')))} 2>&1\n"
                       f"echo $? > {shlex.quote(str(result))}\n")
