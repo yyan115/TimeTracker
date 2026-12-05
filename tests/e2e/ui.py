@@ -201,6 +201,20 @@ def total_rows():
     return [(i.property("kind"), i.property("label"), i.property("focused"), i.property("idle")) for i in found]
 
 
+def cells():
+    """The totals table as it is displayed, not as the model holds it."""
+    table = {}
+    for item in items():
+        if item.isVisible() and item.objectName().startswith("appRow_"):
+            shown = {i.objectName(): i.property("text") for i in items(item) if i.objectName().startswith("cell")}
+            table[item.objectName()[7:]] = (shown.get("cellFocused"), shown.get("cellIdle"), shown.get("cellBackground"))
+    return table
+
+
+check("7 every column of the totals table shows its values", cells() == {
+    "Game": ("1h 05m", "", "40m 00s"), "Editor": ("57m 00s", "", "8m 00s"),
+    "Browser": ("42m 00s", "34m 00s", "1h 03m"), "Chat": ("6m 00s", "", "2h 29m")}, str(cells()))
+
 print("== Titles inside an app")
 check("n3 apps start collapsed", all(row[0] == "app" for row in total_rows()), str(total_rows()))
 click("expandApp_Browser")

@@ -245,7 +245,7 @@ RowLayout {
                             required property string label
                             required property string focused
                             required property string idle
-                            required property string background
+                            required property string behind
                             required property real share
                             required property bool expandable
                             required property bool expanded
@@ -294,9 +294,9 @@ RowLayout {
                                     color: Kirigami.Theme.highlightColor
                                 }
                             }
-                            Label { Layout.preferredWidth: page.timeColumn; text: focused; horizontalAlignment: Text.AlignRight }
-                            Label { Layout.preferredWidth: page.timeColumn; text: idle; horizontalAlignment: Text.AlignRight; opacity: 0.7 }
-                            Label { Layout.preferredWidth: page.timeColumn; text: background; horizontalAlignment: Text.AlignRight; opacity: 0.7 }
+                            Label { objectName: "cellFocused"; Layout.preferredWidth: page.timeColumn; text: focused; horizontalAlignment: Text.AlignRight }
+                            Label { objectName: "cellIdle"; Layout.preferredWidth: page.timeColumn; text: idle; horizontalAlignment: Text.AlignRight; opacity: 0.7 }
+                            Label { objectName: "cellBackground"; Layout.preferredWidth: page.timeColumn; text: behind; horizontalAlignment: Text.AlignRight; opacity: 0.7 }
                         }
                     }
                 }

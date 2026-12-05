@@ -68,7 +68,9 @@ class TimelineModel(QAbstractListModel):
 class TotalsModel(QAbstractListModel):
     """Totals per app. An app can be expanded to show the time of each title."""
 
-    ROLES = ("kind", "app", "label", "focused", "idle", "background", "share", "expandable", "expanded")
+    # A role must not share its name with a property of the cell showing it.
+    # "background" is one: every Label has it.
+    ROLES = ("kind", "app", "label", "focused", "idle", "behind", "share", "expandable", "expanded")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -82,13 +84,13 @@ class TotalsModel(QAbstractListModel):
 
     def _app_row(self, app):
         return {"kind": "app", "app": app["app"], "label": app["app"], "focused": self._text(app["focused"]),
-                "idle": self._text(app["idle"]), "background": self._text(app["background"]),
+                "idle": self._text(app["idle"]), "behind": self._text(app["background"]),
                 "share": app["focused"] / self.longest, "expandable": any(t["title"] for t in app["titles"]),
                 "expanded": app["app"] in self.open}
 
     def _title_rows(self, app):
         return [{"kind": "title", "app": app["app"], "label": t["title"] or "No title",
-                 "focused": self._text(t["focused"]), "idle": self._text(t["idle"]), "background": "",
+                 "focused": self._text(t["focused"]), "idle": self._text(t["idle"]), "behind": "",
                  "share": t["focused"] / self.longest, "expandable": False, "expanded": False}
                 for t in app["titles"]]
 
