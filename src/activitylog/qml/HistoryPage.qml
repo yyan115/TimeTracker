@@ -1,235 +1,331 @@
 import QtCore
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import QtQuick.Templates as T
+import "kit"
 
-RowLayout {
+// A chart of the selected period above its apps and timeline.
+Item {
     id: page
 
-    property string periodKey: "today"
-    property string periodLabel: "Today"
-    property var expanded: []
-    property var summary: ({ count: 0, total: "0s", idle: "0s" })
-    property string message: ""
-    // The timeline entry that a delete request refers to.
-    property var entry: ({ stamp: "", app: "", title: "", text: "" })
+    required property var logic
 
-    // Column widths follow the text size, within a share of the window.
-    readonly property int unit: appearance.unit
-    // Taken from the window. The page's own width depends on these columns, so
-    // using it here would make the layout chase itself.
-    readonly property int basis: Window.width
-    readonly property int appColumn: Math.min(unit * 11, basis * 0.18)
-    readonly property int timeColumn: Math.min(unit * 6, basis * 0.14)
-    readonly property int clockColumn: unit * 8.5
-    readonly property int nameColumn: unit * 7
-    // With large text for the window, a timeline entry takes two lines.
-    readonly property bool narrow: basis < unit * 49
-
-    // Updates the list in place. Rebuilding it would move keyboard focus to the
-    // first entry, which then looks selected.
-    function showPeriods() {
-        var next = backend.periods(expanded);
-        for (var i = 0; i < next.length; i++) {
-            if (i < periods.count && periods.get(i).key === next[i].key) {
-                periods.set(i, next[i]);
-                continue;
-            }
-            var later = i + 1;
-            while (later < periods.count && periods.get(later).key !== next[i].key) {
-                later++;
-            }
-            if (later < periods.count) {
-                periods.remove(i, later - i);
-                periods.set(i, next[i]);
-            } else {
-                periods.insert(i, next[i]);
-            }
-        }
-        if (periods.count > next.length) {
-            periods.remove(next.length, periods.count - next.length);
-        }
-    }
-
-    ListModel { id: periods }
-
-    function reload() {
-        showPeriods();
-        load();
-    }
-
-    function load() {
-        summary = backend.loadHistory(periodKey, search.text);
-    }
-
-    function select(key, label) {
-        periodKey = key;
-        periodLabel = label;
-        message = "";
-        load();
-    }
-
-    function toggle(key) {
-        var next = expanded.slice();
-        var position = next.indexOf(key);
-        if (position < 0) {
-            next.push(key);
-        } else {
-            next.splice(position, 1);
-        }
-        expanded = next;
-        showPeriods();
-    }
+    readonly property int unit: Theme.unit
+    readonly property var summary: logic.summary
+    readonly property bool hasRecords: summary.count > 0
+    readonly property bool smallHeader: width < unit * 36
+    // Apps and timeline side by side.
+    readonly property bool wide: width >= unit * 76
+    // The chart gives way to the lists when the window is low.
+    readonly property bool chartShown: hasRecords && height >= unit * 30
+    property int view: 0  // Apps or timeline, when only one fits.
+    // The current month follows the three fixed periods in the list.
+    readonly property string monthKey: logic.periods.count > 3 ? logic.periods.get(3).key : ""
 
     function askToDelete(chosen) {
-        entry = chosen;
+        page.logic.entry = chosen;
         entryDialog.open();
     }
 
-    spacing: Kirigami.Units.largeSpacing
-
-    Frame {
-        Layout.fillHeight: true
-        Layout.preferredWidth: Math.min(page.unit * 12, page.basis * 0.25)
-        padding: 1
-
-        ListView {
-            id: periodList
-            objectName: "periodList"
-            anchors.fill: parent
-            clip: true
-            model: periods
-            ScrollBar.vertical: ScrollBar {}
-            delegate: ItemDelegate {
-                required property string key
-                required property string label
-                required property int level
-                required property bool expandable
-                required property bool expanded
-                objectName: "period_" + key
-                text: label
-                width: periodList.width
-                leftPadding: Kirigami.Units.largeSpacing + level * page.unit
-                highlighted: page.periodKey === key
-                onClicked: page.select(key, label)
-                contentItem: RowLayout {
-                    Label {
-                        Layout.fillWidth: true
-                        text: label
-                        elide: Text.ElideRight
-                        color: highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                    }
-                    ToolButton {
-                        objectName: "expand_" + key
-                        visible: expandable
-                        implicitHeight: page.unit * 1.4
-                        implicitWidth: implicitHeight
-                        icon.name: expanded ? "arrow-down" : "arrow-right"
-                        Accessible.name: expanded ? "Hide days" : "Show days"
-                        onClicked: page.toggle(key)
-                    }
-                }
-            }
-        }
-    }
-
     ColumnLayout {
-        Layout.fillWidth: true
-        Layout.fillHeight: true
-        spacing: Kirigami.Units.smallSpacing
+        anchors.fill: parent
+        anchors.margins: Theme.pad
+        anchors.topMargin: Theme.pad * 1.2
+        spacing: Theme.gap
 
         RowLayout {
             Layout.fillWidth: true
-            Kirigami.Heading {
-                objectName: "periodHeading"
+            spacing: Theme.gap
+
+            ColumnLayout {
                 Layout.fillWidth: true
-                level: 2
-                text: page.periodLabel
-                elide: Text.ElideRight
+                Layout.minimumWidth: page.unit * 6
+                spacing: 0
+                KText {
+                    objectName: "periodHeading"
+                    property bool elidable: true
+                    Layout.fillWidth: true
+                    text: page.logic.periodLabel
+                    font.pointSize: Theme.size * 1.6
+                    font.bold: true
+                    elide: Text.ElideRight
+                }
+                KText {
+                    objectName: "totalLabel"
+                    property bool elidable: true
+                    Layout.fillWidth: true
+                    text: "Total " + page.summary.total + " · Idle " + page.summary.idle
+                    color: Theme.muted
+                    elide: Text.ElideRight
+                }
             }
-            TextField {
+            KField {
                 id: search
                 objectName: "searchField"
-                Layout.preferredWidth: Math.min(page.unit * 12, page.basis * 0.18)
+                Layout.preferredWidth: page.unit * (page.smallHeader ? 6 : 11)
                 placeholderText: "Search"
                 onTextChanged: searchDelay.restart()
                 Timer {
                     id: searchDelay
                     interval: 250
-                    onTriggered: page.load()
+                    onTriggered: {
+                        page.logic.search = search.text;
+                        page.logic.load();
+                    }
                 }
             }
-            ToolButton {
+            KButton {
                 objectName: "refreshButton"
-                icon.name: "view-refresh"
-                Accessible.name: "Refresh"
-                ToolTip.text: "Refresh"
-                ToolTip.visible: hovered
-                onClicked: page.reload()
+                variant: "ghost"
+                glyph: "view-refresh"
+                text: "Refresh"
+                tip: "Refresh"
+                display: T.AbstractButton.IconOnly
+                onClicked: page.logic.reload()
             }
-            Button {
+            KButton {
                 objectName: "exportButton"
                 text: "Export…"
-                icon.name: "document-export"
-                enabled: page.summary.count > 0
+                glyph: "document-export"
+                display: page.smallHeader ? T.AbstractButton.IconOnly : T.AbstractButton.TextBesideIcon
+                tip: page.smallHeader ? text : ""
+                enabled: page.hasRecords
                 onClicked: {
-                    exportDialog.selectedFile = exportDialog.currentFolder + "/" + backend.exportName(page.periodKey);
+                    exportDialog.selectedFile = exportDialog.currentFolder + "/" + page.logic.exportName();
                     exportDialog.open();
                 }
             }
-            Button {
+            KButton {
                 objectName: "deleteButton"
                 text: "Delete…"
-                icon.name: "edit-delete"
+                glyph: "edit-delete"
+                display: page.smallHeader ? T.AbstractButton.IconOnly : T.AbstractButton.TextBesideIcon
+                tip: page.smallHeader ? text : ""
                 // A search narrows the view; this button always covers the whole period.
-                enabled: page.summary.count > 0 && search.text === ""
+                enabled: page.hasRecords && search.text === ""
                 onClicked: deleteDialog.open()
             }
         }
 
-        Label {
-            objectName: "totalLabel"
-            text: "Total " + page.summary.total + " · Idle " + page.summary.idle
-        }
-        Label {
-            objectName: "historyMessage"
+        // Periods
+        RowLayout {
             Layout.fillWidth: true
-            visible: page.message !== ""
-            text: page.message
-            wrapMode: Text.Wrap
-            textFormat: Text.PlainText
+            spacing: Theme.gap
+            KSegmented {
+                id: quick
+                readonly property var keys: ["today", "yesterday", "week", page.monthKey]
+                options: [
+                    { name: "quick_today", text: "Today" },
+                    { name: "quick_yesterday", text: "Yesterday" },
+                    { name: "quick_week", text: "7 days" },
+                    { name: "quick_month", text: "Month" }
+                ]
+                current: keys.indexOf(page.logic.periodKey)
+                onChosen: function (index) {
+                    page.logic.select(keys[index], ["Today", "Yesterday", "Last 7 days", "This month"][index]);
+                }
+            }
+            KButton {
+                objectName: "periodMore"
+                text: "All periods"
+                glyph: "view-calendar"
+                display: page.smallHeader ? T.AbstractButton.IconOnly : T.AbstractButton.TextBesideIcon
+                tip: page.smallHeader ? text : ""
+                onClicked: periodPopup.opened ? periodPopup.close() : periodPopup.open()
+
+                T.Popup {
+                    id: periodPopup
+                    y: parent.height + 4
+                    width: page.unit * 14
+                    height: Math.min(periodList.contentHeight + 8, page.height - page.unit * 8)
+                    padding: 4
+                    margins: 6
+                    closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
+                    background: Rectangle {
+                        radius: Theme.smallRadius
+                        color: Theme.surface
+                        border.color: Theme.strongBorder
+                    }
+                    contentItem: ListView {
+                        id: periodList
+                        objectName: "periodList"
+                        clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: page.logic.periods
+                        T.ScrollBar.vertical: KScrollBar { id: periodBar }
+                        delegate: T.ItemDelegate {
+                            id: period
+                            required property string key
+                            required property string label
+                            required property int level
+                            required property bool expandable
+                            required property bool expanded
+                            objectName: "period_" + key
+                            text: label
+                            highlighted: page.logic.periodKey === key
+                            width: periodList.width - periodBar.width
+                            height: Theme.control
+                            hoverEnabled: true
+                            onClicked: {
+                                periodPopup.close();
+                                page.logic.select(key, label);
+                            }
+                            background: Rectangle {
+                                radius: Theme.smallRadius - 2
+                                color: period.highlighted ? Theme.accentSoft : period.hovered ? Theme.hover : "transparent"
+                                border.width: period.visualFocus ? 2 : 0
+                                border.color: Theme.accent
+                            }
+                            contentItem: RowLayout {
+                                spacing: 2
+                                KText {
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: Math.round(page.unit * (0.5 + period.level))
+                                    text: period.label
+                                    font.bold: period.highlighted
+                                }
+                                KButton {
+                                    objectName: "expand_" + period.key
+                                    visible: period.expandable
+                                    implicitHeight: Math.round(page.unit * 1.5)
+                                    implicitWidth: implicitHeight
+                                    variant: "ghost"
+                                    glyph: period.expanded ? "arrow-down" : "arrow-right"
+                                    display: T.AbstractButton.IconOnly
+                                    Accessible.name: period.expanded ? "Hide days" : "Show days"
+                                    onClicked: page.logic.toggle(period.key)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            KText {
+                objectName: "historyMessage"
+                Layout.fillWidth: true
+                visible: page.logic.message !== ""
+                text: page.logic.message
+                color: Theme.muted
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignRight
+            }
+        }
+
+        // Chart
+        KCard {
+            Layout.fillWidth: true
+            visible: page.chartShown
+            title: page.summary.single ? "Day" : "Focused time per day"
+            detail: page.summary.single ? "Faded: idle" : ""
+            spacing: Theme.gap
+
+            DayStrip {
+                Layout.fillWidth: true
+                visible: page.summary.single
+                picture: page.summary.picture
+            }
+            ColumnChart {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(page.unit * 10, page.height * 0.26)
+                visible: !page.summary.single
+                data_: page.summary.chart
+                onDayChosen: function (key, title) { page.logic.openDay(key, title); }
+            }
+            Legend {
+                Layout.fillWidth: true
+                entries: page.summary.legend
+            }
         }
 
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
 
-            SplitView {
-                id: split
+            RowLayout {
                 anchors.fill: parent
-                orientation: Qt.Vertical
-                visible: page.summary.count > 0
+                visible: page.hasRecords
+                spacing: Theme.gap
 
-                ColumnLayout {
-                    SplitView.preferredHeight: Math.min(totals.contentHeight + totalsHeader.height + Kirigami.Units.largeSpacing,
-                                                        split.height * 0.45)
-                    SplitView.minimumHeight: page.unit * 4
-                    spacing: Kirigami.Units.smallSpacing
+                // Apps
+                KCard {
+                    id: appsCard
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 1
+                    visible: page.wide || page.view === 0
+                    padding: Math.round(page.unit * 0.45)
+
+                    readonly property bool narrow: width < page.unit * 29
+                    readonly property bool withBar: width >= page.unit * 36
+                    readonly property int appColumn: Math.min(page.unit * 11, width * 0.28)
+                    readonly property int timeColumn: Math.min(page.unit * 5.4, width * 0.17)
+                    readonly property int toggleColumn: Math.round(page.unit * 1.6)
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: !page.wide
+                        KSegmented {
+                            options: [{ name: "viewApps", text: "Apps" }, { name: "viewTimeline", text: "Timeline" }]
+                            current: page.view
+                            onChosen: function (index) { page.view = index; }
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+                    KText {
+                        visible: page.wide
+                        text: "Apps"
+                        font.bold: true
+                    }
 
                     RowLayout {
                         id: totalsHeader
                         Layout.fillWidth: true
                         // Rows end before the scroll bar, so the headings do too.
-                        Layout.rightMargin: totalsBar.width + Kirigami.Units.smallSpacing
-                        spacing: Kirigami.Units.largeSpacing
-                        Item { Layout.preferredWidth: page.unit * 1.2 }
-                        Label { Layout.preferredWidth: page.appColumn; text: "App"; font.bold: true }
-                        Item { Layout.fillWidth: true }
-                        Label { Layout.preferredWidth: page.timeColumn; text: "Focused"; font.bold: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight }
-                        Label { Layout.preferredWidth: page.timeColumn; text: "Idle"; font.bold: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight }
-                        Label { Layout.preferredWidth: page.timeColumn; text: "Background"; font.bold: true; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight }
+                        Layout.rightMargin: totalsBar.width + 4
+                        spacing: Theme.gap
+                        Item { Layout.preferredWidth: appsCard.toggleColumn }
+                        KText {
+                            Layout.preferredWidth: appsCard.appColumn + appsCard.toggleColumn + Theme.gap
+                            Layout.fillWidth: !appsCard.withBar
+                            text: "App"
+                            color: Theme.muted
+                            font.pointSize: Theme.size * 0.9
+                        }
+                        Item { visible: appsCard.withBar; Layout.fillWidth: true }
+                        KText {
+                            objectName: "headFocused"
+                            Layout.preferredWidth: appsCard.timeColumn
+                            text: "Focused"
+                            color: Theme.muted
+                            font.pointSize: Theme.size * 0.9
+                            horizontalAlignment: Text.AlignRight
+                        }
+                        KText {
+                            objectName: "headIdle"
+                            visible: !appsCard.narrow
+                            Layout.preferredWidth: appsCard.timeColumn
+                            text: "Idle"
+                            color: Theme.muted
+                            font.pointSize: Theme.size * 0.9
+                            horizontalAlignment: Text.AlignRight
+                        }
+                        KText {
+                            objectName: "headBackground"
+                            property bool elidable: true
+                            visible: !appsCard.narrow
+                            Layout.preferredWidth: appsCard.timeColumn
+                            text: "Background"
+                            color: Theme.muted
+                            font.pointSize: Theme.size * 0.9
+                            horizontalAlignment: Text.AlignRight
+                            elide: Text.ElideRight
+                        }
+                    }
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: 1
+                        color: Theme.border
                     }
 
                     ListView {
@@ -238,9 +334,11 @@ RowLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
+                        boundsBehavior: Flickable.StopAtBounds
                         model: backend.totals
-                        ScrollBar.vertical: ScrollBar { id: totalsBar; objectName: "totalsBar" }
-                        delegate: RowLayout {
+                        T.ScrollBar.vertical: KScrollBar { id: totalsBar; objectName: "totalsBar" }
+                        delegate: Item {
+                            id: row
                             required property string kind
                             required property string app
                             required property string label
@@ -250,64 +348,155 @@ RowLayout {
                             required property real share
                             required property bool expandable
                             required property bool expanded
+                            required property string icon
+                            required property int slot
                             readonly property bool isApp: kind === "app"
-                            objectName: isApp ? "appRow_" + app : "titleRow_" + app
-                            width: totals.width - totalsBar.width - Kirigami.Units.smallSpacing
-                            height: page.unit * 1.4
-                            spacing: Kirigami.Units.largeSpacing
 
-                            Item {
-                                Layout.preferredWidth: page.unit * 1.2
-                                Layout.fillHeight: true
-                                ToolButton {
-                                    objectName: "expandApp_" + app
-                                    anchors.centerIn: parent
-                                    width: page.unit * 1.2
-                                    height: width
-                                    visible: expandable
-                                    icon.name: expanded ? "arrow-down" : "arrow-right"
-                                    Accessible.name: expanded ? "Hide titles" : "Show titles"
-                                    onClicked: backend.totals.toggle(app)
+                            objectName: isApp ? "appRow_" + app : "titleRow_" + app
+                            width: totals.width - totalsBar.width - 4
+                            height: Math.round(page.unit * (appsCard.narrow ? 3 : 2))
+
+                            Rectangle {
+                                anchors.bottom: parent.bottom
+                                width: parent.width
+                                height: 1
+                                color: Theme.border
+                                opacity: 0.6
+                            }
+                            ColumnLayout {
+                                anchors.fill: parent
+                                spacing: 0
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    spacing: Theme.gap
+                                    Item {
+                                        Layout.preferredWidth: appsCard.toggleColumn
+                                        Layout.fillHeight: true
+                                        KButton {
+                                            objectName: "expandApp_" + row.app
+                                            anchors.centerIn: parent
+                                            width: appsCard.toggleColumn
+                                            height: width
+                                            visible: row.isApp && row.expandable
+                                            variant: "ghost"
+                                            glyph: row.expanded ? "arrow-down" : "arrow-right"
+                                            display: T.AbstractButton.IconOnly
+                                            implicitWidth: appsCard.toggleColumn
+                                            implicitHeight: appsCard.toggleColumn
+                                            Accessible.name: row.expanded ? "Hide titles" : "Show titles"
+                                            onClicked: backend.totals.toggle(row.app)
+                                        }
+                                    }
+                                    Item {
+                                        Layout.preferredWidth: appsCard.toggleColumn
+                                        Layout.preferredHeight: appsCard.toggleColumn
+                                        AppIcon {
+                                            anchors.centerIn: parent
+                                            visible: row.isApp
+                                            app: row.app
+                                            icon: row.icon
+                                        }
+                                    }
+                                    KText {
+                                        objectName: "rowLabel"
+                                        property bool elidable: true
+                                        // A title takes the space of the bar as well.
+                                        Layout.preferredWidth: appsCard.appColumn
+                                        Layout.fillWidth: !row.isApp || !appsCard.withBar
+                                        text: row.label
+                                        color: row.isApp ? Theme.text : Theme.muted
+                                        elide: Text.ElideRight
+                                        HoverHandler { id: labelHover }
+                                        KToolTip {
+                                            text: row.label
+                                            visible: parent.truncated && labelHover.hovered
+                                        }
+                                    }
+                                    Item {
+                                        visible: row.isApp && appsCard.withBar
+                                        Layout.fillWidth: true
+                                        implicitHeight: 8
+                                        Rectangle {
+                                            width: row.share > 0 ? Math.max(height, parent.width * row.share) : 0
+                                            height: parent.height
+                                            radius: 4
+                                            color: Theme.seriesColor(row.slot)
+                                        }
+                                    }
+                                    KText {
+                                        objectName: "cellFocused"
+                                        Layout.preferredWidth: appsCard.timeColumn
+                                        text: row.focused
+                                        horizontalAlignment: Text.AlignRight
+                                        font.features: { "tnum": 1 }
+                                    }
+                                    KText {
+                                        objectName: "cellIdle"
+                                        visible: !appsCard.narrow
+                                        Layout.preferredWidth: appsCard.timeColumn
+                                        text: row.idle
+                                        color: Theme.muted
+                                        horizontalAlignment: Text.AlignRight
+                                        font.features: { "tnum": 1 }
+                                    }
+                                    KText {
+                                        objectName: "cellBackground"
+                                        visible: !appsCard.narrow
+                                        Layout.preferredWidth: appsCard.timeColumn
+                                        text: row.behind
+                                        color: Theme.muted
+                                        horizontalAlignment: Text.AlignRight
+                                        font.features: { "tnum": 1 }
+                                    }
+                                }
+                                // In a narrow window idle and background time take a second line.
+                                RowLayout {
+                                    visible: appsCard.narrow
+                                    Layout.fillWidth: true
+                                    Layout.leftMargin: (appsCard.toggleColumn + Theme.gap) * 2
+                                    spacing: Math.round(page.unit * 0.3)
+                                    KText { visible: row.idle !== ""; text: "Idle"; color: Theme.muted }
+                                    KText { objectName: "cellIdle"; visible: appsCard.narrow; text: row.idle; color: Theme.muted }
+                                    KText { visible: row.behind !== ""; text: "Background"; color: Theme.muted }
+                                    KText { objectName: "cellBackground"; visible: appsCard.narrow; text: row.behind; color: Theme.muted }
+                                    Item { Layout.fillWidth: true }
                                 }
                             }
-                            Label {
-                                objectName: "rowLabel"
-                                // A title takes the space of the bar as well.
-                                Layout.preferredWidth: isApp ? page.appColumn : page.appColumn * 2
-                                Layout.fillWidth: !isApp
-                                leftPadding: isApp ? 0 : page.unit
-                                text: label
-                                elide: Text.ElideRight
-                                opacity: isApp ? 1 : 0.8
-                                textFormat: Text.PlainText
-                                ToolTip.text: label
-                                ToolTip.visible: truncated && labelHover.hovered
-                                HoverHandler { id: labelHover }
-                            }
-                            Item {
-                                visible: isApp
-                                Layout.fillWidth: true
-                                implicitHeight: page.unit * 0.5
-                                Rectangle {
-                                    height: parent.height
-                                    width: parent.width * share
-                                    radius: height / 2
-                                    color: Kirigami.Theme.highlightColor
-                                }
-                            }
-                            Label { objectName: "cellFocused"; Layout.preferredWidth: page.timeColumn; text: focused; horizontalAlignment: Text.AlignRight }
-                            Label { objectName: "cellIdle"; Layout.preferredWidth: page.timeColumn; text: idle; horizontalAlignment: Text.AlignRight; opacity: 0.7 }
-                            Label { objectName: "cellBackground"; Layout.preferredWidth: page.timeColumn; text: behind; horizontalAlignment: Text.AlignRight; opacity: 0.7 }
                         }
                     }
                 }
 
-                ColumnLayout {
-                    SplitView.fillHeight: true
-                    SplitView.minimumHeight: page.unit * 5
-                    spacing: Kirigami.Units.smallSpacing
+                // Timeline
+                KCard {
+                    id: timelineCard
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 1
+                    visible: page.wide || page.view === 1
+                    padding: Math.round(page.unit * 0.45)
 
-                    Kirigami.Heading { level: 4; text: "Timeline" }
+                    readonly property bool narrow: width < page.unit * 30
+                    readonly property int clockColumn: Math.round(page.unit * 6.4)
+                    readonly property int iconColumn: Math.round(page.unit * 1.5)
+                    readonly property int durationColumn: Math.round(page.unit * 4.6)
+                    readonly property int deleteColumn: Math.round(page.unit * 1.7)
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        visible: !page.wide
+                        KSegmented {
+                            options: [{ name: "viewApps", text: "Apps" }, { name: "viewTimeline", text: "Timeline" }]
+                            current: page.view
+                            onChosen: function (index) { page.view = index; }
+                        }
+                        Item { Layout.fillWidth: true }
+                    }
+                    KText {
+                        visible: page.wide
+                        text: "Timeline"
+                        font.bold: true
+                    }
 
                     ListView {
                         id: timeline
@@ -315,149 +504,200 @@ RowLayout {
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         clip: true
+                        boundsBehavior: Flickable.StopAtBounds
                         model: backend.timeline
                         reuseItems: true
-                        ScrollBar.vertical: ScrollBar { id: timelineBar; objectName: "timelineBar" }
+                        T.ScrollBar.vertical: KScrollBar { id: timelineBar; objectName: "timelineBar" }
                         section.property: "day"
-                        section.delegate: Label {
+                        section.delegate: KText {
                             required property string section
                             text: section
                             font.bold: true
-                            topPadding: Kirigami.Units.smallSpacing
-                            bottomPadding: Kirigami.Units.smallSpacing
+                            color: Theme.muted
+                            leftPadding: Math.round(page.unit * 0.4)
+                            topPadding: Math.round(page.unit * 0.6)
+                            bottomPadding: Math.round(page.unit * 0.2)
                         }
-                        delegate: ColumnLayout {
+                        delegate: Item {
                             id: line
                             required property string start
                             required property string end
+                            required property string startShort
+                            required property string endShort
                             required property string app
                             required property string title
                             required property string duration
                             required property bool idle
                             required property string also
                             required property string stamp
+                            required property string icon
+                            required property int slot
 
                             function chosen() {
-                                return { stamp: stamp, app: app, title: title,
-                                         text: start + " to " + end + ", " + app + (title ? ": " + title : "") };
+                                return page.logic.describe(start, end, app, title, stamp);
                             }
 
                             objectName: "entry"
-                            width: timeline.width - timelineBar.width - Kirigami.Units.smallSpacing
-                            spacing: 0
+                            width: timeline.width - timelineBar.width - 4
+                            height: Math.round(page.unit * (timelineCard.narrow ? 4.2 : 2.8))
 
                             HoverHandler { id: hover }
                             TapHandler {
                                 acceptedButtons: Qt.RightButton
                                 onTapped: {
-                                    page.entry = line.chosen();
+                                    page.logic.entry = line.chosen();
                                     entryMenu.popup();
                                 }
                             }
-
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: Theme.smallRadius
+                                color: hover.hovered ? Theme.hover : "transparent"
+                            }
+                            // The app's color along the left edge.
+                            Rectangle {
+                                x: 1
+                                y: 4
+                                width: 3
+                                height: parent.height - 8
+                                radius: 2
+                                color: Theme.seriesColor(line.slot)
+                                opacity: line.idle ? 0.38 : 1
+                            }
                             RowLayout {
-                                Layout.fillWidth: true
-                                spacing: Kirigami.Units.largeSpacing
-                                Label {
+                                anchors.fill: parent
+                                anchors.leftMargin: Math.round(page.unit * 0.55)
+                                spacing: Theme.gap
+
+                                KText {
                                     objectName: "entryTime"
-                                    Layout.preferredWidth: page.narrow ? implicitWidth : page.clockColumn
-                                    Layout.fillWidth: page.narrow
-                                    text: start + " to " + end
-                                    elide: Text.ElideRight
+                                    visible: !timelineCard.narrow
+                                    Layout.preferredWidth: timelineCard.clockColumn
+                                    text: line.startShort + " – " + line.endShort
+                                    color: Theme.muted
+                                    font.features: { "tnum": 1 }
+                                    HoverHandler { id: clockHover }
+                                    KToolTip {
+                                        text: line.start + " – " + line.end
+                                        visible: clockHover.hovered
+                                    }
+                                }
+                                AppIcon {
+                                    visible: !timelineCard.narrow
+                                    app: line.app
+                                    icon: line.icon
+                                    size: timelineCard.iconColumn
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 0
+                                    KText {
+                                        objectName: "entryTime"
+                                        property bool elidable: true
+                                        visible: timelineCard.narrow
+                                        Layout.fillWidth: true
+                                        text: line.startShort + " – " + line.endShort
+                                        color: Theme.muted
+                                        elide: Text.ElideRight
+                                    }
+                                    KText {
+                                        property bool elidable: true
+                                        Layout.fillWidth: true
+                                        text: line.title !== "" ? line.title : line.app
+                                        elide: Text.ElideRight
+                                    }
+                                    RowLayout {
+                                        Layout.fillWidth: true
+                                        spacing: Math.round(page.unit * 0.5)
+                                        KText {
+                                            property bool elidable: true
+                                            visible: line.title !== ""
+                                            Layout.maximumWidth: page.unit * 10
+                                            text: line.app
+                                            color: Theme.muted
+                                            font.pointSize: Theme.size * 0.9
+                                            elide: Text.ElideRight
+                                        }
+                                        KText {
+                                            property bool elidable: true
+                                            Layout.fillWidth: true
+                                            text: line.also !== "" ? "Also open: " + line.also : ""
+                                            color: Theme.muted
+                                            font.pointSize: Theme.size * 0.9
+                                            elide: Text.ElideRight
+                                        }
+                                    }
+                                }
+                                IdleBadge { visible: line.idle }
+                                KText {
+                                    objectName: "entryDuration"
+                                    Layout.preferredWidth: timelineCard.durationColumn
+                                    text: line.duration
+                                    horizontalAlignment: Text.AlignRight
                                     font.features: { "tnum": 1 }
                                 }
-                                Label {
-                                    visible: !page.narrow
-                                    Layout.preferredWidth: page.nameColumn
-                                    text: app
-                                    elide: Text.ElideRight
-                                    textFormat: Text.PlainText
-                                }
-                                Label {
-                                    visible: !page.narrow
-                                    Layout.fillWidth: true
-                                    text: title
-                                    elide: Text.ElideRight
-                                    textFormat: Text.PlainText
-                                }
-                                Label {
-                                    visible: idle
-                                    text: "Idle"
-                                    color: Kirigami.Theme.neutralTextColor
-                                }
-                                Label {
-                                    objectName: "entryDuration"
-                                    Layout.preferredWidth: page.timeColumn
-                                    text: duration
-                                    horizontalAlignment: Text.AlignRight
-                                }
-                                ToolButton {
+                                KButton {
                                     objectName: "deleteEntryButton"
-                                    implicitHeight: page.unit * 1.3
-                                    implicitWidth: implicitHeight
+                                    implicitHeight: timelineCard.deleteColumn
+                                    implicitWidth: timelineCard.deleteColumn
+                                    variant: "ghost"
+                                    glyph: "edit-delete"
+                                    text: "Delete entry"
+                                    tip: "Delete entry"
+                                    display: T.AbstractButton.IconOnly
                                     // The space is always reserved so that nothing moves.
                                     opacity: hover.hovered ? 1 : 0
                                     enabled: hover.hovered
-                                    icon.name: "edit-delete"
-                                    Accessible.name: "Delete entry"
-                                    ToolTip.text: "Delete entry"
-                                    ToolTip.visible: hovered
                                     onClicked: page.askToDelete(line.chosen())
                                 }
-                            }
-                            Label {
-                                visible: page.narrow
-                                Layout.fillWidth: true
-                                text: title ? app + ": " + title : app
-                                elide: Text.ElideRight
-                                textFormat: Text.PlainText
-                            }
-                            Label {
-                                Layout.fillWidth: true
-                                Layout.leftMargin: page.narrow ? 0 : page.clockColumn + Kirigami.Units.largeSpacing
-                                Layout.bottomMargin: Kirigami.Units.smallSpacing
-                                visible: line.also !== ""
-                                text: "Also open: " + line.also
-                                elide: Text.ElideRight
-                                font.pointSize: appearance.fontSize * 0.85
-                                opacity: 0.6
-                                textFormat: Text.PlainText
                             }
                         }
                     }
                 }
             }
-            Label {
-                objectName: "emptyLabel"
+
+            ColumnLayout {
                 anchors.centerIn: parent
-                visible: page.summary.count === 0
-                text: search.text === "" ? "No records" : "No matches"
-                opacity: 0.6
+                visible: !page.hasRecords
+                spacing: Theme.gap
+                KIcon {
+                    Layout.alignment: Qt.AlignHCenter
+                    name: search.text === "" ? "view-history" : "edit-find"
+                    color: Theme.muted
+                    implicitWidth: page.unit * 3
+                    implicitHeight: page.unit * 3
+                }
+                KText {
+                    objectName: "emptyLabel"
+                    Layout.alignment: Qt.AlignHCenter
+                    text: search.text === "" ? "No records" : "No matches"
+                    color: Theme.muted
+                }
             }
         }
     }
 
-    Menu {
+    KMenu {
         id: entryMenu
-        MenuItem {
+        KMenuItem {
             objectName: "excludeAppMenuItem"
             text: "Exclude this app"
-            icon.name: "view-hidden"
-            onTriggered: page.message = backend.addExclusion(page.entry.app).message
+            glyph: "view-hidden"
+            onTriggered: page.logic.exclude(page.logic.entry.app)
         }
-        MenuItem {
+        KMenuItem {
             objectName: "excludeTitleMenuItem"
             text: "Exclude this title"
-            icon.name: "view-hidden"
-            enabled: page.entry.title !== ""
-            onTriggered: page.message = backend.addExclusion(page.entry.title).message
+            glyph: "view-hidden"
+            enabled: page.logic.entry.title !== ""
+            onTriggered: page.logic.exclude(page.logic.entry.title)
         }
-        MenuSeparator {}
-        MenuItem {
+        KMenuSeparator {}
+        KMenuItem {
             objectName: "deleteEntryMenuItem"
             text: "Delete entry"
-            icon.name: "edit-delete"
-            onTriggered: page.askToDelete(page.entry)
+            glyph: "edit-delete"
+            onTriggered: page.askToDelete(page.logic.entry)
         }
     }
 
@@ -469,82 +709,43 @@ RowLayout {
         defaultSuffix: "csv"
         nameFilters: ["CSV files (*.csv)"]
         currentFolder: StandardPaths.writableLocation(StandardPaths.DocumentsLocation)
-        onAccepted: page.message = backend.exportPeriod(page.periodKey, search.text, selectedFile).message
+        onAccepted: page.logic.exportTo(selectedFile)
     }
 
-    Dialog {
+    KDialog {
         id: deleteDialog
         objectName: "deleteDialog"
         title: "Delete records"
-        modal: true
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(page.unit * 24, parent.width * 0.9)
-        Label {
-            width: parent.width
+        confirmName: "confirmDeleteButton"
+        cancelName: "cancelDeleteButton"
+        KText {
+            Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "All records for “" + page.periodLabel + "” will be deleted. This cannot be undone."
+            text: "All records for “" + page.logic.periodLabel + "” will be deleted. This cannot be undone."
         }
-        footer: DialogButtonBox {
-            Button {
-                objectName: "confirmDeleteButton"
-                text: "Delete"
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-            }
-            Button {
-                objectName: "cancelDeleteButton"
-                text: "Cancel"
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-            }
-        }
-        onAccepted: {
-            var result = backend.deletePeriod(page.periodKey);
-            page.message = result.message;
-            page.reload();
-        }
+        onAccepted: page.logic.deletePeriod()
     }
 
-    Dialog {
+    KDialog {
         id: entryDialog
         objectName: "entryDialog"
         title: "Delete entry"
-        modal: true
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(page.unit * 28, parent.width * 0.9)
-        ColumnLayout {
-            width: parent.width
-            Label {
-                objectName: "entryText"
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                maximumLineCount: 4
-                elide: Text.ElideRight
-                text: page.entry.text
-                textFormat: Text.PlainText
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Text.Wrap
-                text: "This entry will be deleted. This cannot be undone."
-            }
+        confirmName: "confirmEntryButton"
+        cancelName: "cancelEntryButton"
+        KText {
+            objectName: "entryText"
+            property bool elidable: true
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            maximumLineCount: 4
+            elide: Text.ElideRight
+            text: page.logic.entry.text
         }
-        footer: DialogButtonBox {
-            Button {
-                objectName: "confirmEntryButton"
-                text: "Delete"
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-            }
-            Button {
-                objectName: "cancelEntryButton"
-                text: "Cancel"
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-            }
+        KText {
+            Layout.fillWidth: true
+            wrapMode: Text.Wrap
+            text: "This entry will be deleted. This cannot be undone."
         }
-        onAccepted: {
-            var result = backend.deleteEntry(page.entry.stamp, page.entry.app, page.entry.title);
-            page.message = result.message;
-            page.reload();
-        }
+        onAccepted: page.logic.deleteEntry()
     }
 }

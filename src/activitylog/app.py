@@ -584,7 +584,7 @@ def configure(application):
     application.setDesktopFileName(DESKTOP_ID)
     application.setWindowIcon(QIcon(str(Path(__file__).parent / "icon.svg")))
     if not os.environ.get("QT_QUICK_CONTROLS_STYLE"):
-        QQuickStyle.setStyle("org.kde.desktop")
+        QQuickStyle.setStyle("Basic")  # The window draws its own controls.
 
 
 def run():
