@@ -1,0 +1,425 @@
+"""The background recorder. The only process that writes records."""
+from datetime import datetime, timedelta
+import json
+import os
+from pathlib import Path
+import signal
+import sys
+import time
+
+from PySide6.QtCore import ClassInfo, QCoreApplication, QObject, QSocketNotifier, QTimer, SLOT, Slot
+from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
+
+from . import RECORDER_PATH, RECORDER_SERVICE, VERSION, config, history, paths, schedule, store, wayland
+from .appnames import AppNames
+from .engine import Engine, Window
+
+KWIN_SCRIPT_NAME = "activity-log-windows"
+MAX_REPORT = 2_000_000
+STATUS_SECONDS = 10.0
+
+
+class Totals:
+    """Focused seconds per app for one day."""
+
+    def __init__(self, root):
+        self.root = root
+        self.day = None
+        self.apps = {}
+        self._previous = None
+
+    def load(self, day):
+        self.day = day
+        self.apps = {}
+        for row in store.read_day(self.root, day):
+            self.apps[row.app] = self.apps.get(row.app, 0) + row.seconds
+        self._previous = None
+
+    def add(self, day, row, sign=1):
+        if day == self.day:
+            self.apps[row.app] = self.apps.get(row.app, 0) + sign * row.seconds
+
+    def latest_before(self, day):
+        """Totals of the most recent earlier day with records."""
+        if self._previous is None or self._previous[0] != day:
+            result = (day, None, {})
+            for earlier in reversed(store.list_days(self.root)):
+                if earlier >= day:
+                    continue
+                apps = {}
+                for row in store.read_day(self.root, earlier):
+                    apps[row.app] = apps.get(row.app, 0) + row.seconds
+                if any(apps.values()):
+                    result = (day, earlier, apps)
+                    break
+            self._previous = result
+        return self._previous[1], self._previous[2]
+
+    def invalidate(self):
+        self.day = None
+        self._previous = None
+
+
+@ClassInfo(**{"D-Bus Interface": RECORDER_SERVICE})
+class Recorder(QObject):
+    def __init__(self, application):
+        super().__init__()
+        self.application = application
+        self.bus = QDBusConnection.sessionBus()
+        self.data = paths.ensure_private(paths.data_dir())
+        self.runtime = paths.ensure_private(paths.runtime_dir())
+        self.settings = config.load()
+        self.writer = store.Writer(self.data)
+        self.totals = Totals(self.data)
+        self.engine = Engine(self.writer, self.settings, paused=config.load_paused(),
+                             on_final=self.totals.add,
+                             on_reopen=lambda day, row: self.totals.add(day, row, -1))
+        self.names = AppNames()
+        self.report = None
+        self.raw_report = ""
+        self.idle = None
+        self.notifier = None
+        self.problems = {}
+        self.script_attached = False
+        self.last_script_check = 0.0
+        self.last_screen_check = 0.0
+        self.last_idle_attempt = 0.0
+        self.last_status = ""
+        self.last_status_time = 0.0
+        self.retention_day = None
+
+    # Setup
+
+    def start(self):
+        if not self.bus.isConnected():
+            raise RuntimeError("The session bus is unavailable.")
+        if not self.bus.registerObject(RECORDER_PATH, self, QDBusConnection.RegisterOption.ExportAllSlots):
+            raise RuntimeError("The recorder interface could not be registered.")
+        if not self.bus.registerService(RECORDER_SERVICE):
+            raise RuntimeError("The recorder is already running.")
+        self.bus.connect("org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver",
+                         "ActiveChanged", self, SLOT("onScreenLock(bool)"))
+        system = QDBusConnection.systemBus()
+        if not system.connect("org.freedesktop.login1", "/org/freedesktop/login1",
+                              "org.freedesktop.login1.Manager", "PrepareForSleep",
+                              self, SLOT("onSleep(bool)")):
+            self.problems["sleep"] = "Suspend notifications are unavailable."
+        self.check_screen()
+        self.start_idle()
+        self.apply_retention()
+        self.timer = QTimer(self)
+        self.timer.setInterval(1000)
+        self.timer.timeout.connect(self.tick)
+        self.timer.start()
+        QTimer.singleShot(0, self.tick)
+
+    def call(self, service, path, interface, method, *arguments):
+        message = QDBusMessage.createMethodCall(service, path, interface, method)
+        message.setArguments(list(arguments))
+        reply = self.bus.call(message, QDBus.CallMode.Block, 2000)
+        if reply.type() == QDBusMessage.MessageType.ErrorMessage:
+            return None
+        return reply.arguments()
+
+    def attach_script(self):
+        """Loads the window reporter into KWin, again if KWin restarted."""
+        loaded = self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "isScriptLoaded", KWIN_SCRIPT_NAME)
+        if loaded is None:
+            self.script_attached = False
+            self.engine.windows = None
+            self.problems["kwin"] = "KWin is not available."
+            return
+        if self.script_attached and loaded[0]:
+            return
+        # Removes a copy left by a recorder that did not exit cleanly.
+        self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", KWIN_SCRIPT_NAME)
+        script = self.runtime / "windows.js"
+        paths.write_atomic(script, (Path(__file__).parent / "kwin" / "windows.js").read_text(encoding="utf-8"))
+        result = self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript",
+                           str(script), KWIN_SCRIPT_NAME)
+        if not result or result[0] < 0 or self.call(
+                "org.kde.KWin", f"/Scripting/Script{result[0]}", "org.kde.kwin.Script", "run") is None:
+            self.script_attached = False
+            self.problems["kwin"] = "KWin did not accept the window reporter."
+            return
+        self.script_attached = True
+        self.problems.pop("kwin", None)
+
+    def start_idle(self):
+        self.stop_idle()
+        self.last_idle_attempt = time.monotonic()
+        try:
+            self.idle = wayland.IdleWatcher(self.settings["idleSeconds"], self.input_idle, self.input_resumed)
+        except (OSError, ConnectionError, KeyError) as error:
+            self.problems["idle"] = f"Idle detection is unavailable: {error}"
+            return
+        self.problems.pop("idle", None)
+        self.notifier = QSocketNotifier(self.idle.fileno(), QSocketNotifier.Type.Read, self)
+        self.notifier.activated.connect(self.read_idle)
+
+    def stop_idle(self):
+        if self.notifier:
+            self.notifier.setEnabled(False)
+            self.notifier.deleteLater()
+            self.notifier = None
+        if self.idle:
+            self.idle.close()
+            self.idle = None
+
+    def read_idle(self, *_):
+        try:
+            self.idle.dispatch()
+        except (OSError, ConnectionError) as error:
+            self.problems["idle"] = f"Idle detection stopped: {error}"
+            self.stop_idle()
+
+    def input_idle(self):
+        now = time.time()
+        self.engine.set_idle(now, now - self.settings["idleSeconds"])
+        self.publish(True)
+
+    def input_resumed(self):
+        self.engine.set_active(time.time())
+        self.publish(True)
+
+    # Desktop events
+
+    def check_screen(self):
+        self.last_screen_check = time.monotonic()
+        active = self.call("org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver", "GetActive")
+        if active is None:
+            self.problems["lock"] = "Screen lock state is unavailable."
+            return
+        self.problems.pop("lock", None)
+        if bool(active[0]) != self.engine.locked:
+            self.engine.set_locked(time.time(), bool(active[0]))
+
+    @Slot(bool)
+    def onScreenLock(self, locked):
+        self.engine.set_locked(time.time(), locked)
+        self.publish(True)
+
+    @Slot(bool)
+    def onSleep(self, sleeping):
+        self.engine.set_sleeping(time.time(), sleeping)
+        self.publish(True)
+
+    @Slot(str)
+    def Windows(self, report):
+        if len(report) > MAX_REPORT:
+            return
+        self.raw_report = report
+        self.apply_report()
+
+    def apply_report(self):
+        try:
+            items = json.loads(self.raw_report)
+            windows = [self.window(item) for item in items]
+        except (ValueError, TypeError, KeyError):
+            return
+        before = self.engine.current
+        self.engine.set_windows(time.time(), windows)
+        current = self.engine.current
+        changed = (before is None) != (current is None) or (current is not None and not current.same_content(before))
+        self.publish(changed)
+
+    def window(self, item):
+        title = str(item["title"])
+        desktop_file, resource_class = str(item["desktopFile"]), str(item["resourceClass"])
+        draft = Window("", "", f"{desktop_file} {resource_class}", title)
+        # An excluded title must not become part of the app name.
+        shown = "" if self.engine.describe(draft)[1] == "" else title
+        return Window(str(item["id"]), self.names.name(desktop_file, resource_class, shown),
+                      draft.app_id, title, bool(item["active"]), bool(item["shell"]), bool(item["listed"]))
+
+    def tick(self):
+        now = time.time()
+        monotonic = time.monotonic()
+        if monotonic - self.last_script_check >= (10 if self.script_attached else 2):
+            self.last_script_check = monotonic
+            self.attach_script()
+        if monotonic - self.last_screen_check >= 10:
+            self.check_screen()
+        if self.idle is None and monotonic - self.last_idle_attempt >= 30:
+            self.start_idle()
+        self.engine.tick(now)
+        day = self.today(now)
+        if day != self.retention_day:
+            self.apply_retention()
+        self.publish(False)
+
+    def today(self, now=None):
+        return schedule.logical_date(datetime.fromtimestamp(now or time.time()), self.settings["dayStart"])
+
+    def apply_retention(self):
+        today = self.retention_day = self.today()
+        expired = history.expired_days(self.data, today, self.settings["autoDeleteDays"])
+        if expired:
+            store.delete_days(self.data, expired)
+            self.writer.reset()
+            self.totals.invalidate()
+
+    # Status
+
+    def status(self, now):
+        engine = self.engine
+        today = self.today(now)
+        if self.totals.day != today:
+            self.totals.load(today)
+        state = engine.state(now)
+        if state == "waiting" and "kwin" in self.problems:
+            state = "error"
+        current = engine.current
+        apps = dict(self.totals.apps)
+        if current is not None and engine.day == today:
+            apps[current.app] = apps.get(current.app, 0) + max(0, int(now) - current.start)
+        top_day = today
+        if state != "recording" and not any(apps.values()):
+            earlier, earlier_apps = self.totals.latest_before(today)
+            if earlier:
+                top_day, apps = earlier, earlier_apps
+        if top_day == today:
+            label = "Today"
+        elif top_day == today - timedelta(days=1):
+            label = "Yesterday"
+        else:
+            label = history.day_label(top_day)
+        top = sorted((a for a in apps.items() if a[1] > 0), key=lambda a: (-a[1], a[0].casefold()))[:3]
+        upcoming = None
+        if state == "off":
+            start = schedule.next_start(datetime.fromtimestamp(now), self.settings)
+            if start:
+                upcoming = f"{start:%a %H:%M}"
+        return {
+            "version": VERSION,
+            "updated": int(now),
+            "state": state,
+            "current": None if current is None else {
+                "app": current.app, "title": current.title, "since": current.start, "input": current.input},
+            "top": [{"app": app, "seconds": seconds} for app, seconds in top],
+            "topLabel": label,
+            "nextStart": upcoming,
+            "paused": engine.paused,
+            "problem": " ".join(self.problems.values()),
+        }
+
+    def publish(self, immediately):
+        """Writes the status file that the widget reads."""
+        now = time.time()
+        monotonic = time.monotonic()
+        if not immediately and monotonic - self.last_status_time < STATUS_SECONDS:
+            return
+        if immediately and monotonic - self.last_status_time < 0.5:
+            self.last_status_time = monotonic - STATUS_SECONDS + 1  # Soon, on a coming tick.
+            return
+        self.last_status_time = monotonic
+        paths.ensure_private(self.runtime)
+        paths.write_atomic(self.runtime / "status.json", json.dumps(self.status(now)))
+
+    # Requests from the app and widget
+
+    @Slot(result=str)
+    def Status(self):
+        return json.dumps(self.status(time.time()))
+
+    @Slot(result=str)
+    def Now(self):
+        engine = self.engine
+        windows = engine.windows or []
+
+        def view(window):
+            app, title = engine.describe(window)
+            return {"app": app, "title": title}
+
+        focused = engine.focused()
+        return json.dumps({
+            "focused": view(focused) if engine.windows is not None else None,
+            "others": [view(w) for w in windows if w.listed and not w.active and not w.shell],
+        })
+
+    @Slot(bool)
+    def SetPaused(self, paused):
+        config.save_paused(paused)
+        self.engine.set_paused(time.time(), paused)
+        self.last_status_time = 0.0
+        self.publish(True)
+
+    @Slot(str, result=bool)
+    def SetSettings(self, text):
+        try:
+            raw = json.loads(text)
+        except ValueError:
+            return False
+        if not isinstance(raw, dict):
+            return False
+        config.save(raw)
+        self.Reload()
+        return True
+
+    @Slot()
+    def Reload(self):
+        previous = self.settings
+        self.settings = config.load()
+        now = time.time()
+        self.engine.set_settings(now, self.settings)
+        if self.raw_report:
+            self.apply_report()  # Exclusions may have changed.
+        if previous["idleSeconds"] != self.settings["idleSeconds"]:
+            self.engine.set_active(now)
+            self.start_idle()
+        if previous["dayStart"] != self.settings["dayStart"]:
+            self.totals.invalidate()
+        self.apply_retention()
+        self.last_status_time = 0.0
+        self.publish(True)
+
+    @Slot(str, result=int)
+    def DeleteDays(self, text):
+        try:
+            wanted = set(json.loads(text))
+        except (ValueError, TypeError):
+            return 0
+        now = time.time()
+        days = [d for d in store.list_days(self.data) if d.isoformat() in wanted]
+        if self.engine.day in days:
+            self.engine.drop_current()
+        removed = store.delete_days(self.data, days)
+        self.writer.reset()
+        self.totals.invalidate()
+        self.engine.update(now)
+        self.last_status_time = 0.0
+        self.publish(True)
+        return removed
+
+    @Slot()
+    def Quit(self):
+        QTimer.singleShot(0, self.application.quit)
+
+    def close(self):
+        self.engine.shutdown(time.time())
+        if self.script_attached:
+            self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", KWIN_SCRIPT_NAME)
+        self.stop_idle()
+        for name in ("status.json", "windows.js"):
+            (self.runtime / name).unlink(missing_ok=True)
+
+
+def run():
+    from . import sandbox
+    try:
+        sandbox.block_network()
+    except OSError as error:
+        print(f"Recorder not started: {error}", file=sys.stderr)
+        return 1
+    os.umask(0o077)
+    application = QCoreApplication(sys.argv[:1])
+    recorder = Recorder(application)
+    try:
+        recorder.start()
+    except RuntimeError as error:
+        print(error, file=sys.stderr)
+        return 1
+    for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(number, lambda *_: application.quit())
+    application.aboutToQuit.connect(recorder.close)
+    return application.exec()

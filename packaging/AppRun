@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs with the system Python and Qt. User site packages are ignored.
+HERE="$(dirname -- "$(readlink -f -- "$0")")"
+if ! /usr/bin/python3 -P -s -c "import PySide6.QtDBus, PySide6.QtQuickControls2" 2>/dev/null; then
+    echo "Activity Log requires Python 3 and PySide6 (python3-pyside6)." >&2
+    exit 1
+fi
+exec /usr/bin/python3 -P -s -B "$HERE/usr/lib/activity-log/main.py" "$@"

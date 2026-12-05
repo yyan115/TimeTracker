@@ -1,0 +1,253 @@
+"""Records kept as one CSV file per day.
+
+Only the recorder writes these files. The row being recorded is the last line
+of the file and is rewritten in place as it grows.
+"""
+import csv
+from dataclasses import dataclass, replace
+from datetime import date, datetime
+import io
+import os
+import re
+
+from . import paths
+
+COLUMNS = ("Start", "End", "Seconds", "App", "Title", "Also open", "Input")
+TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
+ALSO_SEPARATOR = ", "
+FILE_NAME = re.compile(r"(\d{4}-\d{2}-\d{2})\.csv")
+# Spreadsheet programs run cells that start with these characters as formulas.
+FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+@dataclass(frozen=True)
+class Row:
+    start: int
+    end: int
+    app: str
+    title: str
+    also: tuple = ()
+    input: bool = True
+
+    @property
+    def seconds(self):
+        return max(0, self.end - self.start)
+
+    def same_content(self, other):
+        return (self.app, self.title, self.also, self.input) == (other.app, other.title, other.also, other.input)
+
+
+def _guard(text):
+    return "'" + text if text.startswith(FORMULA_PREFIXES) else text
+
+
+def _unguard(text):
+    return text[1:] if text.startswith("'") and text[1:].startswith(FORMULA_PREFIXES) else text
+
+
+def _line(fields):
+    buffer = io.StringIO()
+    csv.writer(buffer, lineterminator="\n").writerow(fields)
+    return buffer.getvalue().encode("utf-8", "replace")
+
+
+def header():
+    return _line(COLUMNS)
+
+
+def encode(row):
+    return _line((
+        datetime.fromtimestamp(row.start).strftime(TIME_FORMAT),
+        datetime.fromtimestamp(row.end).strftime(TIME_FORMAT),
+        row.seconds,
+        _guard(row.app),
+        _guard(row.title),
+        _guard(ALSO_SEPARATOR.join(row.also)),
+        "Yes" if row.input else "No",
+    ))
+
+
+def decode(fields):
+    if len(fields) != len(COLUMNS) or fields[6] not in ("Yes", "No"):
+        return None
+    try:
+        start = int(datetime.fromisoformat(fields[0]).timestamp())
+        seconds = int(fields[2])
+    except (ValueError, OverflowError):
+        return None
+    also = _unguard(fields[5])
+    return Row(start, start + max(0, seconds), _unguard(fields[3]), _unguard(fields[4]),
+               tuple(also.split(ALSO_SEPARATOR)) if also else (), fields[6] == "Yes")
+
+
+def day_path(root, day):
+    return root / f"{day.isoformat()}.csv"
+
+
+def list_days(root):
+    days = []
+    try:
+        names = os.listdir(root)
+    except FileNotFoundError:
+        return days
+    for name in names:
+        match = FILE_NAME.fullmatch(name)
+        if match:
+            try:
+                days.append(date.fromisoformat(match.group(1)))
+            except ValueError:
+                pass
+    return sorted(days)
+
+
+def read_day(root, day):
+    """Rows of one day. Damaged lines, such as after a power cut, are skipped."""
+    try:
+        with open(day_path(root, day), encoding="utf-8", errors="replace", newline="") as handle:
+            lines = handle.read().split("\n")
+    except FileNotFoundError:
+        return []
+    rows = []
+    for line in lines[1:]:
+        if not line:
+            continue
+        try:
+            fields = next(csv.reader([line]))
+        except (csv.Error, StopIteration):
+            continue
+        row = decode(fields)
+        if row:
+            rows.append(row)
+    return rows
+
+
+class _DayFile:
+    def __init__(self, path):
+        self.path = path
+        self.entries = []  # [offset, Row] for rows written by this process
+        self.live = False  # whether the last entry is still being recorded
+        self.size = 0
+        self._prepare()
+
+    def _prepare(self):
+        descriptor = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        with os.fdopen(descriptor, "r+b") as handle:
+            handle.seek(0, os.SEEK_END)
+            if handle.tell() == 0:
+                handle.write(header())
+            else:
+                handle.seek(-1, os.SEEK_END)
+                if handle.read(1) != b"\n":
+                    handle.write(b"\n")
+            self.size = handle.tell()
+
+    def changed_outside(self):
+        try:
+            return self.path.stat().st_size != self.size
+        except FileNotFoundError:
+            return True
+
+    def rewrite(self, index, rows, live):
+        """Replaces all entries from index onward with rows."""
+        offset = self.entries[index][0] if index < len(self.entries) else self.size
+        del self.entries[index:]
+        with open(self.path, "r+b") as handle:
+            handle.seek(offset)
+            handle.truncate()
+            for row in rows:
+                self.entries.append([handle.tell(), row])
+                handle.write(encode(row))
+            self.size = handle.tell()
+        self.live = live and bool(rows)
+
+
+class Writer:
+    """Appends and updates rows. One instance per recorder."""
+
+    KEEP_SECONDS = 2 * 3600
+
+    def __init__(self, root):
+        self.root = root
+        self.files = {}
+
+    def reset(self):
+        self.files.clear()
+
+    def _file(self, day):
+        handle = self.files.get(day)
+        if handle is None or handle.changed_outside():
+            paths.ensure_private(self.root)
+            handle = self.files[day] = _DayFile(day_path(self.root, day))
+            for old in sorted(self.files)[:-2]:
+                del self.files[old]
+        return handle
+
+    def put(self, day, row):
+        """Writes the row being recorded, replacing its earlier version."""
+        handle = self._file(day)
+        index = len(handle.entries) - 1 if handle.live else len(handle.entries)
+        # A longer idle period can only reach back this far.
+        while len(handle.entries) > 1 and index > 0 and handle.entries[0][1].end < row.end - self.KEEP_SECONDS:
+            handle.entries.pop(0)
+            index -= 1
+        handle.rewrite(index, [row], live=True)
+
+    def finish(self, day):
+        handle = self.files.get(day)
+        if handle:
+            handle.live = False
+
+    def discard(self, day):
+        """Removes the row being recorded."""
+        handle = self.files.get(day)
+        if handle and handle.live and not handle.changed_outside():
+            handle.rewrite(len(handle.entries) - 1, [], live=False)
+
+    def reopen(self, day, row):
+        """Continues the previous row if it matches and ends where this one starts.
+
+        Returns the continued row, or None.
+        """
+        handle = self.files.get(day)
+        if not handle or handle.live or not handle.entries or handle.changed_outside():
+            return None
+        previous = handle.entries[-1][1]
+        if previous.same_content(row) and 0 <= row.start - previous.end <= 1:
+            handle.live = True
+            return previous
+        return None
+
+    def mark_no_input(self, since):
+        """Marks all recorded time from `since` as without input.
+
+        Returns the row being recorded after the change, or None.
+        """
+        live_row = None
+        for day in sorted(self.files):
+            handle = self.files[day]
+            if handle.changed_outside():
+                continue
+            first = next((i for i, (_, row) in enumerate(handle.entries) if row.end > since or row.start >= since), None)
+            if first is not None:
+                rows = []
+                for _, row in handle.entries[first:]:
+                    if row.start < since < row.end:
+                        rows.append(replace(row, end=since))
+                        rows.append(replace(row, start=since, input=False))
+                    else:
+                        rows.append(replace(row, input=False))
+                handle.rewrite(first, rows, live=handle.live)
+            if handle.live:
+                live_row = handle.entries[-1][1]
+        return live_row
+
+
+def delete_days(root, days):
+    removed = 0
+    for day in days:
+        try:
+            day_path(root, day).unlink()
+            removed += 1
+        except FileNotFoundError:
+            pass
+    return removed

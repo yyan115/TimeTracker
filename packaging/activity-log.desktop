@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Activity Log
+Comment=Record of the windows you use
+Exec=AppRun
+Icon=activity-log
+Categories=Utility;
+Terminal=false
+StartupWMClass=activity-log

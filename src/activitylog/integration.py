@@ -1,0 +1,186 @@
+"""The "Start with PC" and "Desktop widget" switches.
+
+While either is on, an application menu entry is present. With both off,
+nothing of the program remains outside its own file, settings and records.
+"""
+import filecmp
+import json
+from pathlib import Path
+import shutil
+
+from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
+
+from . import APP_NAME, DESKTOP_ID, WIDGET_ID, client, paths
+
+PACKAGE = Path(__file__).parent
+WIDGET_SIZE = (360, 300)
+MARGIN = 24
+
+
+class IntegrationError(Exception):
+    pass
+
+
+def autostart_file():
+    return paths.config_home() / "autostart" / f"{DESKTOP_ID}.desktop"
+
+
+def menu_file():
+    return paths.data_home() / "applications" / f"{DESKTOP_ID}.desktop"
+
+
+def icon_file():
+    return paths.data_home() / "icons" / "hicolor" / "scalable" / "apps" / f"{DESKTOP_ID}.svg"
+
+
+def widget_dir():
+    return paths.data_home() / "plasma" / "plasmoids" / WIDGET_ID
+
+
+def exec_value(arguments):
+    """Quotes a command for the Exec key of a desktop entry."""
+    def quote(argument):
+        for character in ('\\', '"', '`', '$'):
+            argument = argument.replace(character, "\\" + character)
+        return '"' + argument.replace("%", "%%") + '"'
+    # Backslashes are escaped once more by the desktop entry string rules.
+    return " ".join(quote(a) for a in arguments).replace("\\", "\\\\")
+
+
+def _entry(name, arguments, extra=""):
+    return ("[Desktop Entry]\nType=Application\n"
+            f"Name={name}\nExec={exec_value(arguments)}\nIcon={DESKTOP_ID}\nTerminal=false\n{extra}")
+
+
+def _write(path, text):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if not path.exists() or path.read_text(encoding="utf-8") != text:
+        paths.write_atomic(path, text, mode=0o644)
+
+
+def _autostart_text():
+    return _entry(f"{APP_NAME} recorder", client.launcher() + ["recorder"])
+
+
+def _menu_text():
+    return _entry(APP_NAME, client.launcher(), "Categories=Utility;\nComment=Record of the windows you use\n"
+                                              f"StartupWMClass={DESKTOP_ID}\n")
+
+
+def autostart_enabled():
+    return autostart_file().exists()
+
+
+def set_autostart(enabled):
+    if enabled:
+        _write(autostart_file(), _autostart_text())
+    else:
+        autostart_file().unlink(missing_ok=True)
+    sync_menu()
+
+
+def sync_menu():
+    if autostart_enabled() or widget_dir().exists():
+        icon_file().parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(PACKAGE / "icon.svg", icon_file())
+        _write(menu_file(), _menu_text())
+    else:
+        menu_file().unlink(missing_ok=True)
+        icon_file().unlink(missing_ok=True)
+
+
+# Plasma
+
+def plasma(script):
+    """Runs a Plasma desktop scripting snippet and returns what it prints."""
+    message = QDBusMessage.createMethodCall("org.kde.plasmashell", "/PlasmaShell",
+                                            "org.kde.PlasmaShell", "evaluateScript")
+    message.setArguments([script])
+    reply = QDBusConnection.sessionBus().call(message, QDBus.CallMode.Block, 15000)
+    if reply.type() == QDBusMessage.MessageType.ErrorMessage:
+        raise IntegrationError(f"The Plasma desktop did not respond: {reply.errorMessage()}")
+    values = reply.arguments()
+    return str(values[0]).strip() if values else ""
+
+
+_FIND = f"var found = []; desktops().concat(panels()).forEach(function (c) {{ found = found.concat(c.widgets({json.dumps(WIDGET_ID)})); }});"
+
+
+def widget_count():
+    answer = plasma(_FIND + " print(found.length);")
+    try:
+        return int(answer)
+    except ValueError:
+        raise IntegrationError(f"Unexpected answer from Plasma: {answer}") from None
+
+
+def widget_enabled():
+    if not widget_dir().exists():
+        return False
+    try:
+        return widget_count() > 0
+    except IntegrationError:
+        return True
+
+
+def _install_widget_files():
+    source = PACKAGE / "widget"
+    target = widget_dir()
+    if target.exists():
+        shutil.rmtree(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"))
+    # copytree keeps the read-only modes of a mounted image.
+    for item in [target, *target.rglob("*")]:
+        item.chmod(0o755 if item.is_dir() else 0o644)
+
+
+def _widget_files_current():
+    source = PACKAGE / "widget"
+    return all((widget_dir() / f.relative_to(source)).is_file()
+               and filecmp.cmp(f, widget_dir() / f.relative_to(source), shallow=False)
+               for f in source.rglob("*") if f.is_file())
+
+
+def _place_widget():
+    """Adds the widget at the top right of the rightmost screen."""
+    width, height = WIDGET_SIZE
+    answer = plasma(f"""
+        var best = null, edge = -1;
+        desktops().forEach(function (d) {{
+            if (d.screen < 0) return;
+            var g = screenGeometry(d.screen);
+            if (g.x + g.width > edge) {{ edge = g.x + g.width; best = d; }}
+        }});
+        if (!best) {{ print("none"); }} else {{
+            var screen = screenGeometry(best.screen);
+            best.addWidget({json.dumps(WIDGET_ID)}, screen.width - {width + MARGIN}, {MARGIN}, {width}, {height});
+            print(best.screen);
+        }}
+    """)
+    if answer == "none" or not answer.lstrip("-").isdigit():
+        raise IntegrationError(f"No desktop accepted the widget. {answer}")
+
+
+def set_widget(enabled):
+    if enabled:
+        _install_widget_files()
+        if widget_count() == 0:
+            _place_widget()
+        if widget_count() == 0:
+            raise IntegrationError("Plasma did not add the widget.")
+    else:
+        if widget_dir().exists():
+            plasma(_FIND + " found.forEach(function (w) { w.remove(); });")
+            shutil.rmtree(widget_dir())
+    sync_menu()
+
+
+def refresh():
+    """Updates existing entries after the program file moves or changes."""
+    if autostart_enabled():
+        _write(autostart_file(), _autostart_text())
+    if widget_dir().exists() and not _widget_files_current():
+        _install_widget_files()
+    if autostart_enabled() or widget_dir().exists():
+        sync_menu()

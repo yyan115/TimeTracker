@@ -1,0 +1,12 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "KPlugin": {
+        "Id": "org.activitylog.widget",
+        "Name": "Activity Log",
+        "Description": "Current window and the most used apps of the day",
+        "Icon": "activity-log",
+        "Category": "Utilities",
+        "Version": "1.0.0"
+    }
+}
