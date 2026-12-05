@@ -16,6 +16,9 @@ from .appnames import AppNames
 from .engine import DESKTOP, Engine, Window
 
 KWIN_SCRIPT_NAME = "activity-log-windows"
+# Read at startup. When the login system stops the program, the AppImage's files
+# can disappear before the recorder has finished, so nothing is read from them later.
+REPORTER = (Path(__file__).parent / "kwin" / "windows.js").read_text(encoding="utf-8")
 # The reporter sends the window list as soon as it starts.
 REPORT_TIMEOUT = 5.0
 MAX_REPORT = 2_000_000
@@ -97,6 +100,8 @@ class Recorder(QObject):
         self.last_status_time = 0.0
         self.retention_day = None
         self.last_reminder_check = 0.0
+        self.timer = None
+        self.stopping = False
 
     # Setup
 
@@ -148,7 +153,7 @@ class Recorder(QObject):
         # Removes a copy left by a recorder that did not exit cleanly.
         self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", KWIN_SCRIPT_NAME)
         script = self.runtime / "windows.js"
-        paths.write_atomic(script, (Path(__file__).parent / "kwin" / "windows.js").read_text(encoding="utf-8"))
+        paths.write_atomic(script, REPORTER)
         result = self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript",
                            str(script), KWIN_SCRIPT_NAME)
         # "start" runs every loaded script that is not running. Running one by its
@@ -252,6 +257,8 @@ class Recorder(QObject):
                       draft.app_id, title, bool(item["active"]), bool(item["shell"]), bool(item["listed"]))
 
     def tick(self):
+        if self.stopping:
+            return
         now = time.time()
         monotonic = time.monotonic()
         waiting = not self.script_attached or self.awaiting_report is not None
@@ -473,7 +480,14 @@ class Recorder(QObject):
 
     @Slot()
     def Quit(self):
-        QTimer.singleShot(0, self.application.quit)
+        QTimer.singleShot(0, self.stop)
+
+    def stop(self):
+        """Ends the periodic work at once, then leaves the event loop."""
+        self.stopping = True
+        if self.timer:
+            self.timer.stop()
+        self.application.quit()
 
     def close(self):
         self.engine.shutdown(time.time())
@@ -500,6 +514,6 @@ def run():
         print(error, file=sys.stderr)
         return 1
     for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
-        signal.signal(number, lambda *_: application.quit())
+        signal.signal(number, lambda *_: recorder.stop())
     application.aboutToQuit.connect(recorder.close)
     return application.exec()

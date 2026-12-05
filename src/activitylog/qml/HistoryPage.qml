@@ -18,12 +18,15 @@ RowLayout {
 
     // Column widths follow the text size, within a share of the window.
     readonly property int unit: appearance.unit
-    readonly property int appColumn: Math.min(unit * 11, width * 0.18)
-    readonly property int timeColumn: Math.min(unit * 6, width * 0.14)
+    // Taken from the window. The page's own width depends on these columns, so
+    // using it here would make the layout chase itself.
+    readonly property int basis: Window.width
+    readonly property int appColumn: Math.min(unit * 11, basis * 0.18)
+    readonly property int timeColumn: Math.min(unit * 6, basis * 0.14)
     readonly property int clockColumn: unit * 8.5
     readonly property int nameColumn: unit * 7
     // With large text for the window, a timeline entry takes two lines.
-    readonly property bool narrow: width < unit * 48
+    readonly property bool narrow: basis < unit * 49
 
     // Updates the list in place. Rebuilding it would move keyboard focus to the
     // first entry, which then looks selected.
@@ -89,7 +92,7 @@ RowLayout {
 
     Frame {
         Layout.fillHeight: true
-        Layout.preferredWidth: Math.min(page.unit * 12, page.width * 0.25)
+        Layout.preferredWidth: Math.min(page.unit * 12, page.basis * 0.25)
         padding: 1
 
         ListView {
@@ -149,7 +152,7 @@ RowLayout {
             TextField {
                 id: search
                 objectName: "searchField"
-                Layout.preferredWidth: Math.min(page.unit * 12, page.width * 0.18)
+                Layout.preferredWidth: Math.min(page.unit * 12, page.basis * 0.18)
                 placeholderText: "Search"
                 onTextChanged: searchDelay.restart()
                 Timer {

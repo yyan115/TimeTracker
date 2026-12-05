@@ -18,6 +18,20 @@ scheme = "BreezeDark" if THEME == "dark" else "BreezeLight"
 shutil.copy(f"/usr/share/color-schemes/{scheme}.colors", config_home / "kdeglobals")
 qt_application = QApplication(sys.argv[:1])
 
+from PySide6.QtCore import qInstallMessageHandler  # noqa: E402
+
+# Layout loops and script errors are reported as messages, not as failures.
+screen_warnings = []
+
+
+def record_message(mode, context, message):
+    if ".qml" in message or ".qml" in (context.file or "") or "recursive rearrange" in message:
+        screen_warnings.append(message.split("activitylog/")[-1])
+    sys.stderr.write(message + "\n")
+
+
+qInstallMessageHandler(record_message)
+
 from PySide6.QtCore import QPointF, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
@@ -531,6 +545,8 @@ shot("now-stopped")
 click("startButton")
 check("7 Start recorder starts it", wait_for(client.running, 20) and wait_for(lambda: label("stateLabel") == "Recording", 10))
 
+check("the window reported no layout or script warnings", not screen_warnings,
+      f"{len(screen_warnings)}: " + " | ".join(sorted(set(screen_warnings))[:4]))
 stop_recorder()
 for other in (editor, game, chat):
     other.close()
