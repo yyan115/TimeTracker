@@ -1,6 +1,6 @@
 """Activity Log: a local record of the windows used on a KDE Plasma desktop."""
 
-VERSION = "1.2.0"
+VERSION = "0.3.0"
 APP_NAME = "Activity Log"
 DESKTOP_ID = "activity-log"
 WIDGET_ID = "org.activitylog.widget"
