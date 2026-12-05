@@ -47,7 +47,7 @@ Item {
                     property bool elidable: true
                     Layout.fillWidth: true
                     text: page.logic.periodLabel
-                    font.pointSize: Theme.size * 1.6
+                    font.pointSize: Theme.size * (page.smallHeader ? 1.2 : 1.6)
                     font.bold: true
                     elide: Text.ElideRight
                 }
@@ -63,7 +63,7 @@ Item {
             KField {
                 id: search
                 objectName: "searchField"
-                Layout.preferredWidth: page.unit * (page.smallHeader ? 6 : 11)
+                Layout.preferredWidth: page.unit * (page.smallHeader ? 5 : 11)
                 placeholderText: "Search"
                 onTextChanged: searchDelay.restart()
                 Timer {
