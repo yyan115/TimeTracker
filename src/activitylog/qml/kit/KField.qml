@@ -11,7 +11,7 @@ T.TextField {
     font.pointSize: Theme.size
     color: Theme.text
     selectionColor: Theme.accent
-    selectedTextColor: Theme.onAccent
+    selectedTextColor: Theme.accentText
     placeholderTextColor: Theme.muted
     verticalAlignment: TextInput.AlignVCenter
     selectByMouse: true

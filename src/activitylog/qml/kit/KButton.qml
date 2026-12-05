@@ -9,7 +9,7 @@ T.Button {
     property string glyph: ""
     property string tip: ""
     readonly property bool iconOnly: display === T.AbstractButton.IconOnly
-    readonly property color ink: variant === "primary" ? Theme.onAccent : variant === "danger" ? Theme.bad : Theme.text
+    readonly property color ink: variant === "primary" ? Theme.accentText : variant === "danger" ? Theme.bad : Theme.text
 
     implicitWidth: iconOnly ? Theme.control : implicitContentWidth + leftPadding + rightPadding
     implicitHeight: Theme.control

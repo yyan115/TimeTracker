@@ -12,7 +12,7 @@ Item {
     readonly property int unit: Theme.unit
     readonly property var values: logic.values
     readonly property int column: Math.min(width - Theme.pad * 3, unit * 44)
-    readonly property bool narrow: column < unit * 31
+    readonly property bool narrow: column < unit * 33
     readonly property var sections: [
         { key: "general", text: "General" }, { key: "recording", text: "Recording" },
         { key: "reminders", text: "Reminders" }, { key: "records", text: "Records" },
@@ -31,8 +31,10 @@ Item {
         spacing: 0
 
         ColumnLayout {
-            Layout.alignment: Qt.AlignHCenter
+            // The same width and place as the cards below.
+            Layout.leftMargin: (page.width - page.column) / 2
             Layout.preferredWidth: page.column
+            Layout.maximumWidth: page.column
             Layout.topMargin: Theme.pad * 1.2
             Layout.bottomMargin: Theme.gap
             spacing: Theme.gap
@@ -174,7 +176,7 @@ Item {
 
                             KSelect {
                                 objectName: "dayMode_" + dayRow.index
-                                Layout.preferredWidth: page.unit * 8.5
+                                Layout.preferredWidth: page.unit * 10
                                 model: page.logic.modeLabels
                                 currentIndex: page.values ? page.logic.modeKeys.indexOf(page.values.days[dayRow.index].mode) : 0
                                 onActivated: function (index) {

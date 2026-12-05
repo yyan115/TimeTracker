@@ -25,9 +25,11 @@ Item {
         list.currentIndex = -1;
         if (choices.length > 0) {
             // Below the field if there is room, otherwise above it, so that the
-            // list never covers what is being typed.
+            // list never covers what is being typed. It is cut to the room there is.
             var top = field.mapToItem(null, 0, 0).y;
-            popup.above = top + field.height + popup.height > field.Window.height && top > popup.height;
+            var under = field.Window.height - top - field.height - 6;
+            popup.above = popup.wanted > under && top - 6 > under;
+            popup.room = popup.above ? top - 6 : under;
             popup.open();
         } else {
             popup.close();
@@ -105,13 +107,15 @@ Item {
     T.Popup {
         id: popup
         property bool above: false
+        property real room: 10000
         readonly property int rowHeight: Math.round(field.unit * 1.8)
         objectName: field.key + "Popup"
         y: above ? -height : field.height
         width: Math.min(Math.max(field.width, field.unit * 22), field.Window.width - field.mapToItem(null, 0, 0).x - 8)
         // Computed from the number of choices, so it is known before opening.
-        height: Math.min(field.choices.length * rowHeight, field.unit * 12)
-                + (hintLabel.visible ? hintLabel.implicitHeight : 0) + 2
+        readonly property real wanted: Math.min(field.choices.length * rowHeight, field.unit * 12)
+                                       + (hintLabel.visible ? hintLabel.implicitHeight : 0) + 2
+        height: Math.min(wanted, room)
         padding: 1
         // Focus stays in the text field, so typing continues.
         focus: false

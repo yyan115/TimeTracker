@@ -25,7 +25,7 @@ T.Switch {
             radius: width / 2
             y: 3
             x: control.checked ? parent.width - width - 3 : 3
-            color: control.checked ? Theme.onAccent : Theme.muted
+            color: control.checked ? Theme.accentText : Theme.muted
             Behavior on x { NumberAnimation { duration: 90 } }
         }
     }

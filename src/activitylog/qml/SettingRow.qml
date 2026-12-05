@@ -37,8 +37,8 @@ GridLayout {
     }
     RowLayout {
         id: right
-        Layout.fillWidth: row.narrow
-        Layout.alignment: row.narrow ? Qt.AlignLeft : Qt.AlignRight
+        // Below the name in a narrow window, still against the right edge.
+        Layout.alignment: Qt.AlignRight
         spacing: Theme.gap
     }
 }
