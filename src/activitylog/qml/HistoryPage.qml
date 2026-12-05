@@ -11,12 +11,38 @@ RowLayout {
     property string periodKey: "today"
     property string periodLabel: "Today"
     property var expanded: []
-    property var periods: []
     property var summary: ({ count: 0, total: "0s", noInput: "0s", apps: [] })
     property string message: ""
 
+    // Updates the list in place. Rebuilding it would move keyboard focus to the
+    // first entry, which then looks selected.
+    function showPeriods() {
+        var next = backend.periods(expanded);
+        for (var i = 0; i < next.length; i++) {
+            if (i < periods.count && periods.get(i).key === next[i].key) {
+                periods.set(i, next[i]);
+                continue;
+            }
+            var later = i + 1;
+            while (later < periods.count && periods.get(later).key !== next[i].key) {
+                later++;
+            }
+            if (later < periods.count) {
+                periods.remove(i, later - i);
+                periods.set(i, next[i]);
+            } else {
+                periods.insert(i, next[i]);
+            }
+        }
+        if (periods.count > next.length) {
+            periods.remove(next.length, periods.count - next.length);
+        }
+    }
+
+    ListModel { id: periods }
+
     function reload() {
-        periods = backend.periods(expanded);
+        showPeriods();
         load();
     }
 
@@ -40,7 +66,7 @@ RowLayout {
             next.splice(position, 1);
         }
         expanded = next;
-        periods = backend.periods(expanded);
+        showPeriods();
     }
 
     spacing: Kirigami.Units.largeSpacing
@@ -58,31 +84,35 @@ RowLayout {
             objectName: "periodList"
             anchors.fill: parent
             clip: true
-            currentIndex: -1
-            model: page.periods
+            model: periods
             ScrollBar.vertical: ScrollBar {}
             delegate: ItemDelegate {
-                required property var modelData
-                objectName: "period_" + modelData.key
+                required property string key
+                required property string label
+                required property int level
+                required property bool expandable
+                required property bool expanded
+                objectName: "period_" + key
+                text: label
                 width: periodList.width
-                leftPadding: Kirigami.Units.largeSpacing + modelData.level * Kirigami.Units.gridUnit
-                highlighted: page.periodKey === modelData.key
-                onClicked: page.select(modelData.key, modelData.label)
+                leftPadding: Kirigami.Units.largeSpacing + level * Kirigami.Units.gridUnit
+                highlighted: page.periodKey === key
+                onClicked: page.select(key, label)
                 contentItem: RowLayout {
                     Label {
                         Layout.fillWidth: true
-                        text: modelData.label
+                        text: label
                         elide: Text.ElideRight
                         color: highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                     }
                     ToolButton {
-                        objectName: "expand_" + modelData.key
-                        visible: modelData.expandable
+                        objectName: "expand_" + key
+                        visible: expandable
                         implicitHeight: Kirigami.Units.gridUnit * 1.4
                         implicitWidth: implicitHeight
-                        icon.name: modelData.expanded ? "arrow-down" : "arrow-right"
-                        Accessible.name: modelData.expanded ? "Hide days" : "Show days"
-                        onClicked: page.toggle(modelData.key)
+                        icon.name: expanded ? "arrow-down" : "arrow-right"
+                        Accessible.name: expanded ? "Hide days" : "Show days"
+                        onClicked: page.toggle(key)
                     }
                 }
             }
@@ -310,7 +340,12 @@ RowLayout {
         modal: true
         parent: Overlay.overlay
         anchors.centerIn: parent
-        Label { text: "All records for “" + page.periodLabel + "” will be deleted. This cannot be undone." }
+        width: Kirigami.Units.gridUnit * 24
+        Label {
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: "All records for “" + page.periodLabel + "” will be deleted. This cannot be undone."
+        }
         footer: DialogButtonBox {
             Button {
                 objectName: "confirmDeleteButton"

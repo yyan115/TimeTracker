@@ -286,7 +286,12 @@ ScrollView {
         modal: true
         parent: Overlay.overlay
         anchors.centerIn: parent
-        Label { text: "Records older than " + page.pendingAutoDelete + " days will be deleted now and from then on." }
+        width: Kirigami.Units.gridUnit * 24
+        Label {
+            width: parent.width
+            wrapMode: Text.Wrap
+            text: "Records older than " + page.pendingAutoDelete + " days will be deleted now and from then on."
+        }
         footer: DialogButtonBox {
             Button {
                 objectName: "confirmAutoDeleteButton"

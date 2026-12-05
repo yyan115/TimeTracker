@@ -167,7 +167,8 @@ check("7 Resume resumes", not status()["paused"] and wait_for(lambda: label("sta
 
 print("== History")
 click("tabHistory")
-periods = [i.property("modelData")["label"] for i in items() if i.objectName().startswith("period_")]
+entries = sorted((i for i in items() if i.objectName().startswith("period_")), key=lambda i: i.y())
+periods = [i.property("text") for i in entries]
 check("7 periods are listed like a browser history",
       periods[:4] == ["Today", "Yesterday", "Last 7 days", "This month"]
       and f"{old_month:%B %Y}" in periods, str(periods))
@@ -190,6 +191,9 @@ check("7 an older month shows its rows",
 click("expand_" + month_key)
 day_key = f"period_day:{old_month.isoformat()}"
 check("7 a month expands into days", find(day_key) is not None)
+stray = [i.objectName() for i in items() if i.objectName().startswith("period_") and i.objectName() != "period_" + month_key
+         and (i.property("activeFocus") or i.property("highlighted"))]
+check("7 opening a month leaves only that month marked", not stray, str(stray))
 click(day_key)
 check("7 a single day can be opened", timeline.rowCount() == 2)
 shot("history-day")
