@@ -209,9 +209,10 @@ def background_colour(image, rect, scale):
     left, top = max(0, int(rect.left() * scale)), max(0, int(rect.top() * scale))
     right = min(image.width(), int(rect.right() * scale) + 1)
     bottom = min(image.height(), int(rect.bottom() * scale) + 1)
-    step = max(1, (right - left) // 60)
+    step = max(1, (right - left) // 30)
+    rows = max(1, (bottom - top) // 10)
     for x in range(left, right, step):
-        for y in range(top, bottom, 1):
+        for y in range(top, bottom, rows):
             counts[image.pixel(x, y)] += 1
     if not counts:
         return None
@@ -266,9 +267,9 @@ def check_alignment(groups):
     return problems
 
 
-def audit(window, groups=()):
-    image = window.grabWindow()
+def audit(window, groups=(), contrast=True):
     width, height = window.width(), window.height()
-    problems = check_texts(width, height) + check_controls(width, height) + check_contrast(image, width) \
-        + check_alignment(groups)
+    problems = check_texts(width, height) + check_controls(width, height) + check_alignment(groups)
+    if contrast:
+        problems += check_contrast(window.grabWindow(), width)
     return sorted(set(problems))

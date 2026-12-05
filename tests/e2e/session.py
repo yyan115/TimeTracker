@@ -67,8 +67,10 @@ def main():
     for name in ("home", "run", "tmp"):
         (base / name).mkdir(mode=0o700)
     environment = {
-        key: os.environ[key] for key in ("PATH", "LANG", "USER", "LOGNAME", "SHELL", "AL_THEME") if key in os.environ
+        key: os.environ[key] for key in ("PATH", "LANG", "USER", "LOGNAME", "SHELL") if key in os.environ
     }
+    # Options of the scenarios.
+    environment.update({key: value for key, value in os.environ.items() if key.startswith("AL_")})
     home = base / "home"
     environment.update(
         HOME=str(home), XDG_RUNTIME_DIR=str(base / "run"), TMPDIR=str(base / "tmp"),

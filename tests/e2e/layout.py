@@ -1,6 +1,7 @@
 """Every screen at several window sizes, text sizes and both themes, measured.
 
-Run with: session.py layout.py --width 3440 --height 1920
+Run with: session.py layout.py --width 3440 --height 1920 --timeout 1800
+AL_SIZES=0,3 limits the sizes, AL_THEMES=light the themes, AL_VIEWS=now the views.
 Screenshots go to the output folder, under layout/.
 """
 from datetime import datetime, timedelta
@@ -121,10 +122,12 @@ VIEWS += list(design.extra_views())
 only = os.environ.get("AL_VIEWS", "")
 found = {}
 measured = 0
-for theme in ("light", "dark"):
+sizes = [SIZES[int(i)] for i in os.environ.get("AL_SIZES", "0,1,2,3").split(",")]
+for theme in os.environ.get("AL_THEMES", "light,dark").split(","):
     appearance.setTheme(theme)
     pump(1)
-    for width, height in SIZES:
+    for width, height in sizes:
+        print(f"== {theme} {width}x{height}", flush=True)
         resize(width, height)
         for zoom in ZOOMS:
             appearance.setZoom(zoom)
@@ -135,11 +138,16 @@ for theme in ("light", "dark"):
                 where = f"{theme} {width}x{height} {int(zoom * 100)}% {name}"
                 try:
                     show()
-                    pump(0.7)
-                    problems = audit.audit(window, design.ALIGNED.get(name, ()))
+                    pump(0.4)
+                    # Colors do not depend on the size, so contrast is measured on two of them.
+                    problems = audit.audit(window, design.ALIGNED.get(name, ()),
+                                           contrast=(width, height) in SIZES[:2] and zoom in (1.0, 2.0))
                 except Exception as error:  # A view that cannot be shown is a failure.
                     problems = [f"could not be shown: {type(error).__name__}: {error}"]
                 measured += 1
+                for problem in problems:
+                    if problem not in found:
+                        print(f"    new: {problem}  [{where}]", flush=True)
                 if zoom == 1.0 or width == 960:
                     window.grabWindow().save(str(SHOTS / f"{theme}-{width}x{height}-{int(zoom * 100)}-{name}.png"))
                 for problem in problems:

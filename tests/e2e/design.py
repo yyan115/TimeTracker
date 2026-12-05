@@ -2,7 +2,7 @@
 
 Each design has its own copy of this file. It only opens pages and scrolls.
 """
-from uikit import anywhere, click, find, items, scroll_into_view, scroll_to_end
+from uikit import anywhere, click, find, scroll_into_view, scroll_to_end
 
 # Scroll bars with the cells that must stay clear of them.
 SCROLL_BARS = (("totalsBar", {"cellFocused", "cellIdle", "cellBackground"}),
@@ -16,6 +16,40 @@ def open_page(name):
 
 def show_periods():
     """Makes the list of periods visible."""
+
+
+def select_period(key):
+    click("period_" + key)
+
+
+def expand_app(name):
+    item = anywhere("expandApp_" + name)
+    if item is not None and item.isVisible():
+        click(item)
+
+
+def show_section(section):
+    pass
+
+
+def scroll_settings(end):
+    pass
+
+
+SETTINGS_SECTIONS = ("page",)
+ALIGNED = {}
+
+
+def extra_views():
+    return ()
+
+
+def close_extras():
+    pass
+
+
+def pages_reachable():
+    return find("tabNow") is not None
 
 
 def show_totals():
