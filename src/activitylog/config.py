@@ -8,6 +8,9 @@ TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 MODES = ("all", "hours", "off")
 AUTO_DELETE_CHOICES = (0, 7, 30, 90, 365)
 MAX_REMINDERS = 50
+# The default exclusion. Firefox and Zen add these words to private window titles.
+# The window shows it as the "Private windows" switch.
+PRIVATE_PHRASE = "Private Browsing"
 
 
 def defaults():
@@ -16,7 +19,7 @@ def defaults():
         # Monday first.
         "days": [{"mode": "all", "from": "09:00", "to": "17:00"} for _ in range(7)],
         "autoDeleteDays": 0,
-        "excluded": ["Private Browsing"],
+        "excluded": [PRIVATE_PHRASE],
         "idleSeconds": 300,
         # Each is {"match": app name or title word, "minutes": limit per day}.
         "reminders": [],

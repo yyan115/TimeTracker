@@ -1,5 +1,5 @@
 """The application window and the backend its QML uses."""
-from datetime import datetime
+from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -14,20 +14,32 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
-from . import (APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, VERSION, client, config, history, integration, paths,
-               schedule, store, suggestions)
+from . import (APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, PREVIEW, VERSION, appcolors, client, config, history,
+               integration, paths, schedule, store, suggestions)
 from .appearance import Appearance
+from .appicons import AppIcons
+from .engine import DESKTOP
 
 QML = Path(__file__).parent / "qml"
+ICON = Path(__file__).parent / "icon.svg"
+COLOR_DAYS = 30  # Records that decide which apps get a chart color.
+COLOR_SECONDS = 60.0
+TODAY_APPS = 8
+
+
+def _plain_look(name):
+    return {"icon": "", "slot": -1}
 
 
 class TimelineModel(QAbstractListModel):
     """Rows of the selected period, newest first."""
 
-    ROLES = ("day", "start", "end", "app", "title", "duration", "idle", "also", "stamp")
+    ROLES = ("day", "start", "end", "app", "title", "duration", "idle", "also", "stamp", "startShort", "endShort",
+             "icon", "slot")
 
-    def __init__(self, parent=None):
+    def __init__(self, decorate=None, parent=None):
         super().__init__(parent)
+        self.decorate = decorate or _plain_look  # Gives the icon and color slot of an app.
         self.rows = []
         self.day_start = "04:00"
 
@@ -54,6 +66,10 @@ class TimelineModel(QAbstractListModel):
             return history.day_label(schedule.logical_date(datetime.fromtimestamp(row.start), self.day_start))
         if name in ("start", "end"):
             return datetime.fromtimestamp(getattr(row, name)).strftime("%H:%M:%S")
+        if name in ("startShort", "endShort"):
+            return datetime.fromtimestamp(getattr(row, name[:-5])).strftime("%H:%M")
+        if name in ("icon", "slot"):
+            return self.decorate(row.app)[name]
         if name == "duration":
             return history.format_duration(row.seconds)
         if name == "idle":
@@ -70,10 +86,11 @@ class TotalsModel(QAbstractListModel):
 
     # A role must not share its name with a property of the cell showing it.
     # "background" is one: every Label has it.
-    ROLES = ("kind", "app", "label", "focused", "idle", "behind", "share", "expandable", "expanded")
+    ROLES = ("kind", "app", "label", "focused", "idle", "behind", "share", "expandable", "expanded", "icon", "slot")
 
-    def __init__(self, parent=None):
+    def __init__(self, decorate=None, parent=None):
         super().__init__(parent)
+        self.decorate = decorate or _plain_look
         self.apps = []
         self.longest = 1
         self.open = set()
@@ -86,12 +103,13 @@ class TotalsModel(QAbstractListModel):
         return {"kind": "app", "app": app["app"], "label": app["app"], "focused": self._text(app["focused"]),
                 "idle": self._text(app["idle"]), "behind": self._text(app["background"]),
                 "share": app["focused"] / self.longest, "expandable": any(t["title"] for t in app["titles"]),
-                "expanded": app["app"] in self.open}
+                "expanded": app["app"] in self.open, **self.decorate(app["app"])}
 
     def _title_rows(self, app):
         return [{"kind": "title", "app": app["app"], "label": t["title"] or "No title",
                  "focused": self._text(t["focused"]), "idle": self._text(t["idle"]), "behind": "",
-                 "share": t["focused"] / self.longest, "expandable": False, "expanded": False}
+                 "share": t["focused"] / self.longest, "expandable": False, "expanded": False,
+                 **self.decorate(app["app"])}
                 for t in app["titles"]]
 
     def set_apps(self, apps):
@@ -148,8 +166,11 @@ def _plain(value):
 class Backend(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._timeline = TimelineModel(self)
-        self._totals = TotalsModel(self)
+        self._icons = AppIcons(ICON)
+        self._slots = {}
+        self._slots_read = None
+        self._timeline = TimelineModel(self._decorate, self)
+        self._totals = TotalsModel(self._decorate, self)
         self._known = {"apps": {}, "titles": {}}
 
     def _today(self):
@@ -166,6 +187,121 @@ class Backend(QObject):
     @Property(str, constant=True)
     def dataPath(self):
         return str(paths.data_dir())
+
+    @Property(str, constant=True)
+    def preview(self):
+        return PREVIEW
+
+    @Property(str, constant=True)
+    def privatePhrase(self):
+        return config.PRIVATE_PHRASE
+
+    # Icons and colors of apps
+
+    def _decorate(self, name):
+        return {"icon": self.appIcon(name), "slot": self._slots.get(name, -1)}
+
+    def _update_colors(self):
+        if self._slots_read is not None and time.monotonic() - self._slots_read < COLOR_SECONDS:
+            return
+        today = self._today()
+        used = {}
+        for day in store.list_days(paths.data_dir()):
+            if day > today - timedelta(days=COLOR_DAYS):
+                for row in store.read_day(paths.data_dir(), day):
+                    used[row.app] = used.get(row.app, 0) + row.seconds
+        self._slots = appcolors.update(sorted(used, key=lambda app: (-used[app], app.casefold())))
+        self._slots_read = time.monotonic()
+
+    @Slot(str, result=str)
+    def appIcon(self, name):
+        return "user-desktop" if name == DESKTOP else self._icons.icon(name)
+
+    @Slot(str, result=int)
+    def appSlot(self, name):
+        return self._slots.get(name, -1)
+
+    # Summaries for drawing
+
+    def _day_picture(self, rows, day):
+        """One day as a strip: its stretches, the hours it spans and the longest stretch."""
+        day_start = config.load()["dayStart"]
+        begins = int(schedule.day_boundary(day, day_start).timestamp())
+        stretches = history.segments(rows, begins)
+
+        def clock(offset):
+            return datetime.fromtimestamp(begins + offset).strftime("%H:%M")
+
+        result = {"segments": [], "ticks": [], "from": 0, "to": 0, "longest": None}
+        if not stretches:
+            return result
+        first = stretches[0]["at"] // 3600
+        last = -(-max(s["at"] + s["seconds"] for s in stretches) // 3600)
+        # At least four hours, so that a short record does not fill the strip.
+        last = max(last, first + 4)
+        step = max(1, -(-(last - first) // 8))
+        result.update({
+            "from": first * 3600, "to": last * 3600,
+            "ticks": [{"at": hour * 3600, "label": clock(hour * 3600)} for hour in range(first, last + 1, step)],
+            "segments": [{"at": s["at"], "seconds": s["seconds"], "app": s["app"], "input": s["input"],
+                          "slot": self._slots.get(s["app"], -1),
+                          "text": f"{s['app']} · {clock(s['at'])} to {clock(s['at'] + s['seconds'])} · "
+                                  f"{history.format_duration(s['seconds'])}" + ("" if s["input"] else " · Idle")}
+                         for s in stretches],
+        })
+        longest = history.longest_stretch(stretches)
+        if longest:
+            result["longest"] = {"app": longest["app"], "text": history.format_duration(longest["seconds"]),
+                                 "range": f"{clock(longest['at'])} to {clock(longest['at'] + longest['seconds'])}"}
+        return result
+
+    def _chart(self, key, search):
+        """Focused time per day, split by app, for periods longer than a day."""
+        days = history.daily_totals(paths.data_dir(), history.chart_days(paths.data_dir(), key, self._today()), search)
+        highest = max((d["total"] for d in days), default=0)
+        columns = []
+        for item in days:
+            day = item["day"]
+            parts = {}
+            for app, seconds in item["apps"].items():
+                slot = self._slots.get(app, -1)
+                name = app if slot >= 0 else "Other"
+                total, _ = parts.get(name, (0, slot))
+                parts[name] = (total + seconds, slot)
+            ordered = sorted(parts.items(), key=lambda p: (p[1][1] < 0, p[1][1]))
+            columns.append({
+                "key": f"day:{day.isoformat()}", "label": f"{day:%a}", "number": str(day.day),
+                "title": history.day_label(day), "total": item["total"],
+                "totalText": history.format_duration(item["total"]),
+                "parts": [{"app": name, "seconds": seconds, "slot": slot,
+                           "text": history.format_duration(seconds)} for name, (seconds, slot) in ordered]})
+        return {"days": columns, "highest": highest}
+
+    def _legend(self, apps):
+        """The apps of a view that have a color, most used first, then the rest."""
+        named = [a["app"] for a in apps if a["focused"] and self._slots.get(a["app"], -1) >= 0]
+        entries = [{"app": name, "slot": self._slots[name]} for name in named]
+        if any(a["focused"] and self._slots.get(a["app"], -1) < 0 for a in apps):
+            entries.append({"app": "Other", "slot": -1})
+        return entries
+
+    @Slot(result="QVariantMap")
+    def today(self):
+        """Today's totals for the first page."""
+        self._update_colors()
+        day = self._today()
+        rows = history.load(paths.data_dir(), "today", day)
+        summary = history.summarize(rows)
+        used = [a for a in summary["apps"] if a["focused"] and a["app"] != DESKTOP]
+        longest = max((a["focused"] for a in used), default=0) or 1
+        return {
+            "date": history.day_label(day), "totalSeconds": summary["total"],
+            "total": history.format_duration(summary["total"]), "idle": history.format_duration(summary["idle"]),
+            "count": len(used), "legend": self._legend(summary["apps"]),
+            "apps": [{"app": a["app"], "seconds": a["focused"], "text": history.format_duration(a["focused"]),
+                      "share": a["focused"] / longest, **self._decorate(a["app"])} for a in used[:TODAY_APPS]],
+            "picture": self._day_picture(rows, day),
+        }
 
     # Recorder
 
@@ -214,12 +350,21 @@ class Backend(QObject):
 
     @Slot(str, str, result="QVariantMap")
     def loadHistory(self, key, search):
-        rows = history.load(paths.data_dir(), key, self._today(), search)
+        self._update_colors()
+        today = self._today()
+        rows = history.load(paths.data_dir(), key, today, search)
         summary = history.summarize(rows, search)
         self._timeline.set_rows(rows, config.load()["dayStart"])
         self._totals.set_apps(summary["apps"])
-        return {"count": len(rows), "total": history.format_duration(summary["total"]),
-                "idle": history.format_duration(summary["idle"])}
+        days = history.period_days(paths.data_dir(), key, today)
+        single = key in ("today", "yesterday") or key.startswith("day:")
+        result = {"count": len(rows), "total": history.format_duration(summary["total"]),
+                  "idle": history.format_duration(summary["idle"]), "totalSeconds": summary["total"],
+                  "apps": sum(1 for a in summary["apps"] if a["focused"] and a["app"] != DESKTOP),
+                  "single": single, "legend": self._legend(summary["apps"]),
+                  "picture": self._day_picture(rows, days[0]) if single and days else self._day_picture([], today),
+                  "chart": {"days": [], "highest": 0} if single else self._chart(key, search)}
+        return result
 
     @Slot(str, result=str)
     def exportName(self, key):
@@ -434,7 +579,7 @@ def create(application):
 
 def configure(application):
     application.setApplicationName(DESKTOP_ID)
-    application.setApplicationDisplayName(APP_NAME)
+    application.setApplicationDisplayName(f"{APP_NAME} (preview {PREVIEW})" if PREVIEW else APP_NAME)
     application.setApplicationVersion(VERSION)
     application.setDesktopFileName(DESKTOP_ID)
     application.setWindowIcon(QIcon(str(Path(__file__).parent / "icon.svg")))
@@ -447,11 +592,13 @@ def run():
     configure(application)
     if _activate_running_instance():
         return 0
-    try:
-        integration.refresh()
-    except OSError as error:
-        print(error, file=sys.stderr)
-    _restart_outdated_recorder()
+    # A preview leaves the installed program and its recorder as they are.
+    if not PREVIEW:
+        try:
+            integration.refresh()
+        except OSError as error:
+            print(error, file=sys.stderr)
+        _restart_outdated_recorder()
     client.start_recorder()
     engine, backend = create(application)
     if not engine.rootObjects():

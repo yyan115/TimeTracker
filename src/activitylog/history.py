@@ -101,6 +101,62 @@ def summarize(rows, search=""):
     return {"total": total, "idle": idle, "apps": ordered}
 
 
+def segments(rows, day_begins):
+    """The stretches of one day, for drawing it as a strip.
+
+    `at` is in seconds after the start of the day. Rows of the same app that
+    follow each other become one stretch.
+    """
+    result = []
+    for row in rows:
+        at = row.start - day_begins
+        previous = result[-1] if result else None
+        if (previous and previous["app"] == row.app and previous["input"] == row.input
+                and 0 <= at - previous["at"] - previous["seconds"] <= 1):
+            previous["seconds"] = at + row.seconds - previous["at"]
+        elif row.seconds > 0:
+            result.append({"at": at, "seconds": row.seconds, "app": row.app, "input": row.input})
+    return result
+
+
+def longest_stretch(stretches):
+    """The longest time one app stayed in front with input, or None."""
+    active = [s for s in stretches if s["input"]]
+    return max(active, key=lambda s: s["seconds"], default=None)
+
+
+def chart_days(root, key, today):
+    """The calendar days a chart of a period covers, including days without records."""
+    kind, _, value = key.partition(":")
+    if key == "week":
+        return [today - timedelta(days=back) for back in range(6, -1, -1)]
+    if kind == "month":
+        year, month = (int(part) for part in value.split("-"))
+        day = date(year, month, 1)
+        result = []
+        while day.month == month and day <= today:
+            result.append(day)
+            day += timedelta(days=1)
+        return result
+    return period_days(root, key, today)
+
+
+def daily_totals(root, days, search=""):
+    """Focused and idle seconds per day, split by app."""
+    needle = search.strip().casefold()
+    result = []
+    for day in days:
+        apps = {}
+        idle = 0
+        for row in store.read_day(root, day):
+            if row.seconds > 0 and (not needle or matches(row, needle)):
+                apps[row.app] = apps.get(row.app, 0) + row.seconds
+                if not row.input:
+                    idle += row.seconds
+        result.append({"day": day, "total": sum(apps.values()), "idle": idle, "apps": apps})
+    return result
+
+
 def export_name(key, today):
     """The suggested file name for an export, naming the dates it covers."""
     kind, _, value = key.partition(":")
