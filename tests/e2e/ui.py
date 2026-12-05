@@ -472,6 +472,7 @@ for level in (1.0, 1.5, 2.0):
     # are tested above; here a row may be out of view, so the model is told.
     for name in ("Browser", "Editor", "Game"):
         backend.totals.toggle(name)
+    pump(0.8)  # The list takes its new rows in the next frames.
     for bar, cells_shown in design.SCROLL_BARS:
         (design.show_totals if bar == "totalsBar" else design.show_timeline)()
         hidden, scrolling = covered(bar, cells_shown)
