@@ -78,6 +78,10 @@ def main():
         KWIN_WAYLAND_NO_PERMISSION_CHECKS="1", KWIN_SCREENSHOT_NO_PERMISSION_CHECKS="1",
         PYTHONDONTWRITEBYTECODE="1", AL_ROOT=str(ROOT), AL_OUT=str(out), AL_BASE=str(base),
     )
+    # A test without input would otherwise meet the automatic screen lock after
+    # five minutes. Tests of locking lock the screen themselves.
+    (home / ".config").mkdir(parents=True, exist_ok=True)
+    (home / ".config" / "kscreenlockerrc").write_text("[Daemon]\nAutolock=false\nLockOnResume=false\n")
     scenario = Path(options.scenario).resolve()
     system_bus = f"unix:path={base / 'system_bus'}"
     environment["DBUS_SYSTEM_BUS_ADDRESS"] = system_bus
