@@ -142,7 +142,7 @@ for theme in os.environ.get("AL_THEMES", "light,dark").split(","):
                     # Colors do not depend on the size, so contrast is measured on two of them.
                     problems = audit.audit(window, design.ALIGNED.get(name, ()),
                                            contrast=(width, height) in SIZES[:2] and zoom in (1.0, 2.0),
-                                           popups_only=name.startswith("dialog"))
+                                           popups_only=name.startswith("dialog"), unit=appearance.property("unit"))
                 except Exception as error:  # A view that cannot be shown is a failure.
                     problems = [f"could not be shown: {type(error).__name__}: {error}"]
                 measured += 1

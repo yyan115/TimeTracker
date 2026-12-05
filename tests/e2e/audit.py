@@ -284,9 +284,16 @@ def check_alignment(groups):
     return problems
 
 
-def audit(window, groups=(), contrast=True, popups_only=False):
+def check_lists(unit):
+    """Lists keep room for at least two rows."""
+    return [f"list has no room: {item.objectName()} is {item.height():.0f} high" for item in uikit.items()
+            if item.objectName() in ("totalsList", "timelineList") and item.isVisible()
+            and item.height() < unit * 3.5]
+
+
+def audit(window, groups=(), contrast=True, popups_only=False, unit=19):
     width, height = window.width(), window.height()
-    problems = check_texts(width, height) + check_controls(width, height) + check_alignment(groups)
+    problems = check_texts(width, height) + check_controls(width, height) + check_alignment(groups) + check_lists(unit)
     if contrast:
         problems += check_contrast(window.grabWindow(), width, popups_only)
     return sorted(set(problems))
