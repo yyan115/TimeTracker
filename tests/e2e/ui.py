@@ -215,6 +215,13 @@ check("7 every column of the totals table shows its values", cells() == {
     "Game": ("1h 05m", "", "40m 00s"), "Editor": ("57m 00s", "", "8m 00s"),
     "Browser": ("42m 00s", "34m 00s", "1h 03m"), "Chat": ("6m 00s", "", "2h 29m")}, str(cells()))
 
+chat_line = next(i for i in items() if i.objectName() == "entry" and i.isVisible() and i.property("app") == "Chat")
+shown_line = [i.property("text") for i in items(chat_line)
+              if i.isVisible() and isinstance(i.property("text"), str) and i.property("text")]
+check("7 a timeline entry displays its time, app, title, duration and other apps",
+      all(text in shown_line for text in ("11:29:00 to 11:35:00", "Chat", "# general — Chat", "6m 00s",
+                                          "Also open: Browser, Game")), str(shown_line))
+
 print("== Titles inside an app")
 check("n3 apps start collapsed", all(row[0] == "app" for row in total_rows()), str(total_rows()))
 click("expandApp_Browser")
