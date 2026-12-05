@@ -176,6 +176,18 @@ class RecordingTests(EngineTestCase):
         self.assertEqual(before[0].end, after[0].start)
 
 
+    def test_a_later_day_start_moves_the_present_to_the_previous_day(self):
+        self.show(0, window("1", "Editor", "notes", True))
+        self.run_until(1, 10)
+        values = config.defaults()
+        values["dayStart"] = "23:00"
+        self.engine.set_settings(START + 10, values)
+        self.run_until(11, 20)
+        self.engine.shutdown(START + 20)
+        self.assertEqual([r.seconds for r in store.read_day(paths.data_dir(), DAY)], [10])
+        self.assertEqual([r.seconds for r in store.read_day(paths.data_dir(), date(2026, 12, 4))], [10])
+
+
 class StoreTests(EngineTestCase):
     def test_file_is_private_readable_csv(self):
         self.show(0, window("1", "Editor", 'a, "quoted" title', True), window("2", "Game", "g"))

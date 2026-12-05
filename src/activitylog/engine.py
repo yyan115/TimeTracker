@@ -149,8 +149,11 @@ class Engine:
         target = self._target(now)
         if self.current is not None:
             day = schedule.logical_date(datetime.fromtimestamp(now), self.settings["dayStart"])
-            if day > self.day:
-                boundary = int(schedule.day_boundary(day, self.settings["dayStart"]).timestamp())
+            if day != self.day:
+                # Time moves into a new day at its start. A changed day start can
+                # also move the present into the previous day, which applies now.
+                boundary = int(schedule.day_boundary(day, self.settings["dayStart"]).timestamp()
+                               if day > self.day else now)
                 boundary = min(max(boundary, self.current.start), int(now))
                 self._close(boundary)
                 if target is not None:
