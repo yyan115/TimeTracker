@@ -4,7 +4,8 @@ import time
 from . import APP_NAME, DESKTOP_ID
 from .appnames import application_dirs
 
-FALLBACK = "application-x-executable"
+# Apps without an icon are drawn with their first letter.
+FALLBACK = ""
 RESCAN_SECONDS = 60
 
 
