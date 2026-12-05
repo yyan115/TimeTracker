@@ -60,6 +60,8 @@ def main():
                         help="Leave the screen saver interface for the scenario to provide.")
     parser.add_argument("--xwayland", action="store_true")
     options = parser.parse_args()
+    # When this runner is stopped, the hidden desktop is stopped with it.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
 
     base = Path(tempfile.mkdtemp(prefix="al-e2e-"))
     out = Path(options.out).resolve()
@@ -123,6 +125,7 @@ def main():
                 os.killpg(process.pid, signal.SIGKILL)
                 print("TIMEOUT")
     finally:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
         code = int(result.read_text()) if result.exists() else 99
         system_daemon.kill()
         clean_up(base)
