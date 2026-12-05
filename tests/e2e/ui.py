@@ -468,18 +468,17 @@ for level in (1.0, 1.5, 2.0):
     design.show_periods()
     click("period_week")
     design.show_totals()
-    # Open apps make the list long enough to scroll in every layout.
+    # Open apps make the list long enough to scroll in every layout. The buttons
+    # are tested above; here a row may be out of view, so the model is told.
     for name in ("Browser", "Editor", "Game"):
-        click("expandApp_" + name)
+        backend.totals.toggle(name)
     for bar, cells_shown in design.SCROLL_BARS:
         (design.show_totals if bar == "totalsBar" else design.show_timeline)()
         hidden, scrolling = covered(bar, cells_shown)
         check(f"x the {bar.replace('Bar', '')} scroll bar covers nothing at {int(level * 100)}%",
               scrolling and not hidden, f"scrolling={scrolling} {hidden[:2]}")
-    design.show_totals()
     for name in ("Browser", "Editor", "Game"):
-        find("totalsList").setProperty("contentY", 0)
-        design.expand_app(name)
+        backend.totals.toggle(name)
 window.setHeight(680)
 pump(1)
 
