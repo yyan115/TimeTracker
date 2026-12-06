@@ -719,6 +719,19 @@ shot("now-stopped")
 click("startButton")
 check("7 Start recorder starts it", wait_for(client.running, 20) and wait_for(lambda: label("stateLabel") == "Recording", 10))
 
+print("== Today's summary")
+stop_recorder()  # The records stand still while they are compared.
+design.open_page("history")
+design.select_period("today")
+pump(0.8)
+in_history = label("totalLabel").removeprefix("Total ").split(" · ")[0]
+design.open_page("now")
+pump(1)
+check("t the first page shows the same total for today as History",
+      in_history != "0s" and (label("todayTotal") or "").split(" · ")[0] == in_history,
+      f"first page {label('todayTotal')!r}, History {in_history!r}")
+design.extra_checks(check, backend)
+
 check("the window reported no layout or script warnings", not screen_warnings,
       f"{len(screen_warnings)}: " + " | ".join(sorted(set(screen_warnings))[:4]))
 stop_recorder()

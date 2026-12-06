@@ -68,6 +68,7 @@ Flickable {
 
             StatTile {
                 label: "Focused"
+                valueName: "todayTotal"
                 value: page.today.total
                 note: "Time in front"
             }

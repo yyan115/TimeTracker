@@ -4,6 +4,7 @@ import QtQuick
 // drawn faded.
 Item {
     id: strip
+    objectName: "dayStrip"
 
     property var picture: ({ segments: [], ticks: [], from: 0, to: 0 })
     property int barHeight: Math.round(Theme.unit * 1.5)

@@ -8,6 +8,7 @@ KCard {
 
     property string label: ""
     property string value: ""
+    property string valueName: ""
     property string note: ""
 
     Layout.fillWidth: true
@@ -23,6 +24,7 @@ KCard {
     KText {
         property bool elidable: true
         Layout.fillWidth: true
+        objectName: tile.valueName
         text: tile.value
         font.pointSize: Theme.size * 1.9
         font.bold: true

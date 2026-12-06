@@ -2,17 +2,21 @@
 
 Each design has its own copy of this file. It only opens pages and scrolls.
 """
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QPointF, Qt
+from PySide6.QtTest import QTest
 
 from lib import pump
 import uikit
-from uikit import anywhere, click, find, press, scroll_into_view, scroll_to_end
+from uikit import anywhere, click, find, label, press, scroll_into_view, scroll_to_end
 
 # Scroll bars with the cells that must stay clear of them.
 SCROLL_BARS = (("totalsBar", {"cellFocused", "cellIdle", "cellBackground"}),
                ("timelineBar", {"entryDuration", "deleteEntryButton"}))
 
 SETTINGS_SECTIONS = ("general", "recording", "reminders", "records", "privacy")
+# Buttons that select a period directly, with the heading each gives.
+PERIOD_BUTTONS = (("quick_today", "Today"), ("quick_yesterday", "Yesterday"), ("quick_week", "Last 7 days"),
+                  ("quick_month", "This month"))
 # Shown at every size on the first page.
 TEXT_PROBE = "focusedApp"
 
@@ -134,3 +138,48 @@ def close_extras():
     if find("periodList") is not None:
         press(Qt.Key.Key_Escape)
         pump(0.3)
+
+
+def _value(item, name):
+    value = item.property(name)
+    return value.toVariant() if hasattr(value, "toVariant") else value
+
+
+def _in_view(name):
+    item = anywhere(name)
+    middle = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).y()
+    return item.isVisible() and 0 < middle < uikit.window.property("height")
+
+
+def extra_checks(check, backend):
+    """Checks of what only this layout has."""
+    open_page("history")
+    for button, heading in PERIOD_BUTTONS:
+        click(button)
+        check(f"d the {heading} button selects that period", label("periodHeading") == heading, label("periodHeading"))
+    show_periods()
+    click("period_week")
+    pump(0.5)
+    check("d choosing from the list of periods closes it",
+          label("periodHeading") == "Last 7 days" and find("periodList") is None, label("periodHeading"))
+    columns = sorted((i for i in uikit.items() if i.objectName() == "chartDay" and i.isVisible()), key=lambda i: i.x())
+    check("d the chart has a column for each of the 7 days", len(columns) == 7, str(len(columns)))
+    filled = [c for c in columns if _value(c, "modelData")["total"] > 0]
+    wanted = _value(filled[0], "modelData")["title"]
+    click(filled[0])
+    pump(0.5)
+    check("d a column of the chart opens its day", label("periodHeading") == wanted,
+          f"{label('periodHeading')!r}, wanted {wanted!r}")
+    strip = find("dayStrip")
+    segment = _value(strip, "picture")["segments"][0]
+    shown = _value(strip, "picture")
+    x = (segment["at"] + segment["seconds"] / 2 - shown["from"]) / (shown["to"] - shown["from"]) * strip.width()
+    QTest.mouseMove(uikit.window, strip.mapToScene(QPointF(x, strip.property("barHeight") / 2)).toPoint())
+    pump(0.8)
+    check("d the day strip names the app under the pointer", strip.property("hoverText") == segment["text"],
+          f"{strip.property('hoverText')!r}, wanted {segment['text']!r}")
+    open_page("settings")
+    for section, control in (("privacy", "privateSwitch"), ("recording", "dayMode_0"), ("general", "startWithPcSwitch")):
+        show_section(section)
+        pump(0.5)
+        check(f"d the {section} link scrolls to its settings", _in_view(control))
