@@ -64,14 +64,6 @@ Item {
                     font.bold: true
                     elide: Text.ElideRight
                 }
-                KText {
-                    objectName: "totalLabel"
-                    property bool elidable: true
-                    Layout.fillWidth: true
-                    text: "Total " + page.summary.total + " · Idle " + page.summary.idle
-                    color: Theme.muted
-                    elide: Text.ElideRight
-                }
             }
             KField {
                 id: search
@@ -119,6 +111,14 @@ Item {
                 enabled: page.hasRecords && search.text === ""
                 onClicked: deleteDialog.open()
             }
+        }
+
+        KText {
+            objectName: "totalLabel"
+            Layout.fillWidth: true
+            text: "Total " + page.summary.total + " · Idle " + page.summary.idle
+            color: Theme.muted
+            wrapMode: Text.Wrap
         }
 
         // Periods
