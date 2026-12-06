@@ -158,6 +158,10 @@ def extra_checks(check, backend):
         click(button)
         check(f"d the {heading} button selects that period", label("periodHeading") == heading, label("periodHeading"))
     show_periods()
+    press(Qt.Key.Key_Escape)
+    pump(0.5)
+    check("d Escape closes the list of periods", find("periodList") is None)
+    show_periods()
     click("period_week")
     pump(0.5)
     check("d choosing from the list of periods closes it",

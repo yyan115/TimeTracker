@@ -13,6 +13,7 @@ T.Dialog {
     default property alias body: bodyColumn.data
 
     modal: true
+    focus: true
     parent: T.Overlay.overlay
     anchors.centerIn: parent
     width: Math.min(Theme.unit * 26, parent ? parent.width * 0.9 : 400)

@@ -149,6 +149,7 @@ Item {
 
                 T.Popup {
                     id: periodPopup
+                    focus: true
                     y: parent.height + 4
                     width: page.unit * 14
                     height: Math.min(periodList.contentHeight + 8, page.height - page.unit * 8)
