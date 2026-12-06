@@ -471,7 +471,8 @@ def covered(bar_name, cell_names):
 
 for level in (1.0, 1.5, 2.0):
     appearance.setZoom(level)
-    window.setHeight(480)  # Short enough that both lists need a scroll bar.
+    # As short as the window may be, so that both lists need a scroll bar.
+    window.setHeight(max(480, window.property("minimumHeight")))
     pump(1)
     design.open_page("history")
     design.show_periods()
@@ -752,7 +753,8 @@ check("7 a stopped recorder is reported", label("stateLabel") == "Recorder not r
       and find("startButton") is not None and find("pauseButton") is None, label("stateLabel"))
 shot("now-stopped")
 click("startButton")
-check("7 Start recorder starts it", wait_for(client.running, 20) and wait_for(lambda: label("stateLabel") == "Recording", 10))
+check("7 Start recorder starts it", wait_for(client.running, 20) and wait_for(lambda: label("stateLabel") == "Recording", 10),
+      f"running {client.running()}, the window says {label('stateLabel')!r}")
 
 print("== Today's summary")
 stop_recorder()  # The records stand still while they are compared.

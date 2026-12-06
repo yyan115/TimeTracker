@@ -152,7 +152,7 @@ ColumnLayout {
                     Layout.preferredWidth: page.unit * 12
                     model: page.logic.deleteLabels
                     currentIndex: page.values ? page.logic.deleteChoices.indexOf(page.values.autoDeleteDays) : 0
-                    displayText: currentIndex < 0 && page.values ? "After " + page.values.autoDeleteDays + " days" : currentText
+                    displayText: currentIndex < 0 && page.values ? page.values.autoDeleteDays + " days" : currentText
                     onActivated: function (index) {
                         page.logic.chooseAutoDelete(index);
                         currentIndex = Qt.binding(function () {
@@ -404,6 +404,12 @@ ColumnLayout {
                             wrapMode: Text.Wrap
                             opacity: 0.75
                         }
+                        Label {
+                            Layout.fillWidth: true
+                            text: page.logic.words.privateScope
+                            wrapMode: Text.Wrap
+                            opacity: 0.75
+                        }
                         RowLayout {
                             visible: page.logic.privateWindows
                             spacing: Kirigami.Units.smallSpacing
@@ -581,7 +587,7 @@ ColumnLayout {
     Dialog {
         id: autoDeleteDialog
         objectName: "autoDeleteDialog"
-        title: page.logic.words.deleteOld
+        title: page.logic.words.deleteTitle
         modal: true
         parent: Overlay.overlay
         anchors.centerIn: parent

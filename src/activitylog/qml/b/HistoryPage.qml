@@ -10,8 +10,6 @@ Item {
     id: page
 
     required property var logic
-    // Whether the window is too narrow for the side bar's list of periods.
-    property bool compact: false
 
     readonly property int unit: Theme.unit
     readonly property var summary: logic.summary
@@ -121,67 +119,14 @@ Item {
             wrapMode: Text.Wrap
         }
 
-        // The periods are in the side bar. In a narrow window a button lists them.
-        RowLayout {
+        KText {
+            objectName: "historyMessage"
             Layout.fillWidth: true
-            spacing: Theme.gap
-            KButton {
-                objectName: "periodMore"
-                visible: page.compact
-                text: page.logic.periodLabel
-                glyph: "view-calendar"
-                onClicked: periodPopup.opened ? periodPopup.close() : periodPopup.open()
-
-                T.Popup {
-                    id: periodPopup
-                    focus: true
-                    y: parent.height + 4
-                    width: page.unit * 14
-                    height: Math.min(periodList.contentHeight + 8, page.height - page.unit * 8)
-                    padding: 4
-                    margins: 6
-                    closePolicy: T.Popup.CloseOnEscape | T.Popup.CloseOnPressOutsideParent
-                    background: Rectangle {
-                        radius: Theme.smallRadius
-                        color: Theme.surface
-                        border.color: Theme.strongBorder
-                    }
-                    contentItem: ListView {
-                        id: periodList
-                        objectName: "periodPopupList"
-                        clip: true
-                        spacing: 2
-                        boundsBehavior: Flickable.StopAtBounds
-                        model: page.logic.periods
-                        T.ScrollBar.vertical: KScrollBar { id: periodBar }
-                        delegate: PeriodItem {
-                            required property string key
-                            required label
-                            required level
-                            required expandable
-                            required expanded
-                            objectName: "period_" + key
-                            width: periodList.width - periodBar.width
-                            selected: page.logic.periodKey === key
-                            expandName: "expand_" + key
-                            onClicked: {
-                                periodPopup.close();
-                                page.logic.select(key, label);
-                            }
-                            onExpandRequested: page.logic.toggle(key)
-                        }
-                    }
-                }
-            }
-            KText {
-                objectName: "historyMessage"
-                Layout.fillWidth: true
-                visible: page.logic.message !== ""
-                text: page.logic.message
-                color: Theme.muted
-                wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignLeft
-            }
+            visible: page.logic.message !== ""
+            text: page.logic.message
+            color: Theme.muted
+            wrapMode: Text.Wrap
+            horizontalAlignment: Text.AlignLeft
         }
 
         // Chart

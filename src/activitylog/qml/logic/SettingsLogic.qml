@@ -32,7 +32,7 @@ QtObject {
     readonly property var modeKeys: ["all", "hours", "off"]
     readonly property var modeLabels: ["All day", "Set hours", "Off"]
     readonly property var deleteChoices: [0, 7, 30, 90, 365]
-    readonly property var deleteLabels: ["Off", "After 7 days", "After 30 days", "After 90 days", "After 1 year"]
+    readonly property var deleteLabels: ["Forever", "7 days", "30 days", "90 days", "1 year"]
     readonly property var idleChoices: [180, 300, 600, 900, 1800]
     readonly property var idleLabels: ["3 minutes", "5 minutes", "10 minutes", "15 minutes", "30 minutes"]
     readonly property var themeKeys: ["system", "light", "dark"]
@@ -49,17 +49,19 @@ QtObject {
         widget: "Desktop widget",
         widgetNote: "Shows the recording status at the top right of the rightmost screen",
         previewNote: "Not available in a preview",
-        dayStart: "Day starts at",
-        dayStartNote: "Records made before this time belong to the previous day",
-        idle: "Idle after",
-        idleNote: "Time without mouse or keyboard input",
+        dayStart: "Start of day",
+        dayStartNote: "Activity before this time counts toward the previous day",
+        idle: "Mark as idle after",
+        idleNote: "No mouse or keyboard input for this long",
         reminders: "A notification appears when an app, or a window title with the word, has been in front for the set time. Each reminder appears once a day, and idle time counts.",
         data: "Data",
-        deleteOld: "Delete old records",
-        deleteOldNote: "Removes records older than the chosen age",
+        deleteOld: "Keep records for",
+        deleteOldNote: "Older records are deleted automatically",
+        deleteTitle: "Delete old records",
         location: "Storage location",
-        locationNote: "One CSV file for each day",
-        privateWindows: "Private windows (Firefox, Zen)",
+        locationNote: "Records are saved as one CSV file per day",
+        privateWindows: "Private windows",
+        privateScope: "Detected in Gecko browsers such as Firefox and Zen. Chromium browsers do not mark private windows, so they are not detected.",
         privateOn: "Recorded by app name only",
         privateOff: "Titles of private windows are saved",
         excluded: "Excluded titles",

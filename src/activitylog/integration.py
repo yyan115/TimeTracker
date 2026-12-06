@@ -3,7 +3,7 @@
 While either is on, an application menu entry is present. With both off,
 nothing of the program remains outside its own file, settings and records.
 """
-import filecmp
+import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -131,23 +131,42 @@ def widget_enabled():
         return True
 
 
-def _install_widget_files():
+def widget_files():
+    """The files of the widget package as they are installed, with their content.
+
+    Plasma keeps the compiled screen of a widget in memory under the name of its
+    file, and shows that copy again after the files are replaced. The screen file
+    is therefore named after its content, so that a changed widget is loaded again.
+    """
     source = PACKAGE / "widget"
+    files = {path.relative_to(source).as_posix(): path.read_bytes()
+             for path in sorted(source.rglob("*")) if path.is_file() and "__pycache__" not in path.parts}
+    screen = "contents/ui/main.qml"
+    content = files.pop(screen)
+    named = f"main-{hashlib.sha256(content).hexdigest()[:10]}.qml"
+    files[f"contents/ui/{named}"] = content
+    metadata = json.loads(files["metadata.json"])
+    metadata["X-Plasma-MainScript"] = f"ui/{named}"
+    files["metadata.json"] = (json.dumps(metadata, indent=4) + "\n").encode()
+    return files
+
+
+def _install_widget_files():
     target = widget_dir()
     if target.exists():
         shutil.rmtree(target)
-    target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.copytree(source, target, ignore=shutil.ignore_patterns("__pycache__"))
-    # copytree keeps the read-only modes of a mounted image.
-    for item in [target, *target.rglob("*")]:
-        item.chmod(0o755 if item.is_dir() else 0o644)
+    for name, content in widget_files().items():
+        path = target / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(content)
+        path.chmod(0o644)
+    for folder in [target, *(p for p in target.rglob("*") if p.is_dir())]:
+        folder.chmod(0o755)
 
 
 def _widget_files_current():
-    source = PACKAGE / "widget"
-    return all((widget_dir() / f.relative_to(source)).is_file()
-               and filecmp.cmp(f, widget_dir() / f.relative_to(source), shallow=False)
-               for f in source.rglob("*") if f.is_file())
+    return all((widget_dir() / name).is_file() and (widget_dir() / name).read_bytes() == content
+               for name, content in widget_files().items())
 
 
 def _place_widget():

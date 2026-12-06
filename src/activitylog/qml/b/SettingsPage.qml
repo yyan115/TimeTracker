@@ -167,6 +167,31 @@ Item {
                             narrow: page.narrow
                             Layout.minimumHeight: Theme.control
 
+                            // The hours stand to the left of the choice, so that the choice keeps its place.
+                            RowLayout {
+                                visible: dayRow.hours
+                                spacing: Math.round(page.unit * 0.4)
+                                KField {
+                                    objectName: "dayFrom_" + dayRow.index
+                                    readonly property var source: function () { return page.values ? page.values.days[dayRow.index].from : ""; }
+                                    Layout.preferredWidth: page.unit * 4.4
+                                    text: source()
+                                    horizontalAlignment: Text.AlignHCenter
+                                    onEditingFinished: page.logic.setHour(this, dayRow.index, "from")
+                                }
+                                KText {
+                                    text: "to"
+                                    color: Theme.muted
+                                }
+                                KField {
+                                    objectName: "dayTo_" + dayRow.index
+                                    readonly property var source: function () { return page.values ? page.values.days[dayRow.index].to : ""; }
+                                    Layout.preferredWidth: page.unit * 4.4
+                                    text: source()
+                                    horizontalAlignment: Text.AlignHCenter
+                                    onEditingFinished: page.logic.setHour(this, dayRow.index, "to")
+                                }
+                            }
                             KSelect {
                                 objectName: "dayMode_" + dayRow.index
                                 Layout.preferredWidth: page.unit * 10
@@ -177,45 +202,6 @@ Item {
                                     currentIndex = Qt.binding(function () {
                                         return page.values ? page.logic.modeKeys.indexOf(page.values.days[dayRow.index].mode) : 0;
                                     });
-                                }
-                            }
-                            // The room is kept, so that rows do not move when hours are chosen.
-                            Item {
-                                visible: !page.narrow || dayRow.hours
-                                implicitWidth: hourFields.implicitWidth
-                                implicitHeight: Theme.control
-                                RowLayout {
-                                    id: hourFields
-                                    anchors.fill: parent
-                                    spacing: Math.round(page.unit * 0.4)
-                                    opacity: dayRow.hours ? 1 : 0
-                                    KField {
-                                        objectName: "dayFrom_" + dayRow.index
-                                        readonly property var source: function () { return page.values ? page.values.days[dayRow.index].from : ""; }
-                                        Layout.preferredWidth: page.unit * 4.4
-                                        visible: dayRow.hours || !page.narrow
-                                        enabled: dayRow.hours
-                                        text: source()
-                                        horizontalAlignment: Text.AlignHCenter
-                                        onEditingFinished: page.logic.setHour(this, dayRow.index, "from")
-                                    }
-                                    KText {
-                                        text: "to"
-                                        color: Theme.muted
-                                        visible: dayRow.hours
-                                        Layout.preferredWidth: page.unit * 0.9
-                                    }
-                                    Item { visible: !dayRow.hours; Layout.preferredWidth: page.unit * 0.9 }
-                                    KField {
-                                        objectName: "dayTo_" + dayRow.index
-                                        readonly property var source: function () { return page.values ? page.values.days[dayRow.index].to : ""; }
-                                        Layout.preferredWidth: page.unit * 4.4
-                                        visible: dayRow.hours || !page.narrow
-                                        enabled: dayRow.hours
-                                        text: source()
-                                        horizontalAlignment: Text.AlignHCenter
-                                        onEditingFinished: page.logic.setHour(this, dayRow.index, "to")
-                                    }
                                 }
                             }
                         }
@@ -368,7 +354,7 @@ Item {
                             Layout.preferredWidth: page.unit * 10
                             model: page.logic.deleteLabels
                             currentIndex: page.values ? page.logic.deleteChoices.indexOf(page.values.autoDeleteDays) : 0
-                            displayText: currentIndex < 0 && page.values ? "After " + page.values.autoDeleteDays + " days" : currentText
+                            displayText: currentIndex < 0 && page.values ? page.values.autoDeleteDays + " days" : currentText
                             onActivated: function (index) {
                                 page.logic.chooseAutoDelete(index);
                                 currentIndex = Qt.binding(function () {
@@ -432,6 +418,13 @@ Item {
                                 font.pointSize: Theme.size * 0.9
                                 wrapMode: Text.Wrap
                             }
+                            KText {
+                                Layout.fillWidth: true
+                                text: page.logic.words.privateScope
+                                color: Theme.muted
+                                font.pointSize: Theme.size * 0.9
+                                wrapMode: Text.Wrap
+                            }
                             RowLayout {
                                 visible: page.logic.privateWindows
                                 spacing: Math.round(page.unit * 0.35)
@@ -463,13 +456,17 @@ Item {
                         }
                     }
                     Divider {}
-                    KText { text: page.logic.words.excluded }
-                    KText {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        text: page.logic.words.excludedNote
-                        color: Theme.muted
-                        font.pointSize: Theme.size * 0.9
-                        wrapMode: Text.Wrap
+                        spacing: 0
+                        KText { text: page.logic.words.excluded }
+                        KText {
+                            Layout.fillWidth: true
+                            text: page.logic.words.excludedNote
+                            color: Theme.muted
+                            font.pointSize: Theme.size * 0.9
+                            wrapMode: Text.Wrap
+                        }
                     }
                     Repeater {
                         model: page.logic.excluded
@@ -571,7 +568,7 @@ Item {
     KDialog {
         id: autoDeleteDialog
         objectName: "autoDeleteDialog"
-        title: page.logic.words.deleteOld
+        title: page.logic.words.deleteTitle
         confirmText: "Turn on"
         confirmName: "confirmAutoDeleteButton"
         KText {

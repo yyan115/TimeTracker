@@ -11,14 +11,14 @@ ApplicationWindow {
     width: 960
     height: 680
     minimumWidth: 720
-    minimumHeight: 480
+    // Never lower than the side bar needs, which grows with the text size.
+    minimumHeight: Math.max(480, side.minimumNeeded)
     visible: true
     title: Qt.application.displayName
     color: Theme.page
     font.pointSize: appearance.fontSize
 
     property string page: "now"
-    readonly property bool compact: width < Theme.unit * 44
     property int ticks: 0
 
     NowLogic { id: nowLogic }
@@ -78,9 +78,10 @@ ApplicationWindow {
         spacing: 0
 
         Rail {
-            Layout.preferredWidth: window.compact ? Math.round(Theme.unit * 3.6) : Math.round(Theme.unit * 11.5)
+            id: side
+            // Wide enough for its words, and never more than a third of the window.
+            Layout.preferredWidth: Math.min(Math.round(Theme.unit * 11.5), Math.round(window.width * 0.33))
             Layout.fillHeight: true
-            compact: window.compact
             page: window.page
             logic: nowLogic
             history: historyLogic
@@ -94,7 +95,7 @@ ApplicationWindow {
             currentIndex: ["now", "history", "settings"].indexOf(window.page)
 
             TodayPage { logic: nowLogic }
-            HistoryPage { logic: historyLogic; compact: window.compact }
+            HistoryPage { logic: historyLogic }
             SettingsPage { logic: settingsLogic }
         }
     }

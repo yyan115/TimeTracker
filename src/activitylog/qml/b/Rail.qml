@@ -3,16 +3,18 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import "kit"
 
-// Pages, and the recorder's state with its pause button.
+// The pages, the periods of History and the recorder's state with its button.
 Rectangle {
     id: rail
 
     required property var logic
     required property var history
-    property bool compact: false
     property string page: "now"
     signal chosen(string name)
     signal periodChosen(string key, string label)
+
+    // The height the pages, a few periods and the recorder need at the text size in use.
+    readonly property int minimumNeeded: Math.round(Theme.unit * 18.5)
 
     color: Theme.surface
 
@@ -23,64 +25,56 @@ Rectangle {
         color: Theme.border
     }
 
+    component Page: T.Button {
+        id: entry
+        required property string name
+        required property string glyph
+        readonly property bool selected: rail.page === name
+        Layout.fillWidth: true
+        implicitHeight: Math.round(Theme.unit * 2.2)
+        hoverEnabled: true
+        Accessible.name: text
+        onClicked: rail.chosen(name)
+        background: Rectangle {
+            radius: Theme.smallRadius
+            color: entry.selected ? Theme.accentSoft : entry.hovered ? Theme.hover : "transparent"
+            border.width: entry.visualFocus ? 2 : 0
+            border.color: Theme.accent
+        }
+        contentItem: Row {
+            leftPadding: Math.round(Theme.unit * 0.6)
+            spacing: Math.round(Theme.unit * 0.65)
+            KIcon {
+                anchors.verticalCenter: parent.verticalCenter
+                name: entry.glyph
+                color: entry.selected ? Theme.accent : Theme.muted
+            }
+            KText {
+                property bool elidable: true
+                anchors.verticalCenter: parent.verticalCenter
+                width: entry.width - x - Theme.unit
+                text: entry.text
+                color: entry.selected ? Theme.accent : Theme.text
+                font.bold: entry.selected
+                elide: Text.ElideRight
+            }
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         anchors.margins: Math.round(Theme.unit * 0.5)
         spacing: Math.round(Theme.unit * 0.2)
 
-        Repeater {
-            model: [
-                { name: "now", tab: "tabNow", text: "Today", glyph: "view-calendar-day" },
-                { name: "history", tab: "tabHistory", text: "History", glyph: "view-history" }
-            ]
-            delegate: T.Button {
-                id: entry
-                required property var modelData
-                readonly property bool selected: rail.page === modelData.name
-                objectName: modelData.tab
-                Layout.fillWidth: true
-                implicitHeight: Math.round(Theme.unit * 2.2)
-                hoverEnabled: true
-                Accessible.name: modelData.text
-                onClicked: rail.chosen(modelData.name)
-                background: Rectangle {
-                    radius: Theme.smallRadius
-                    color: entry.selected ? Theme.accentSoft : entry.hovered ? Theme.hover : "transparent"
-                    border.width: entry.visualFocus ? 2 : 0
-                    border.color: Theme.accent
-                }
-                contentItem: Item {
-                    Row {
-                        x: rail.compact ? (parent.width - width) / 2 : Math.round(Theme.unit * 0.6)
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: Math.round(Theme.unit * 0.65)
-                        KIcon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: entry.modelData.glyph
-                            color: entry.selected ? Theme.accent : Theme.muted
-                        }
-                        KText {
-                            visible: !rail.compact
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: entry.modelData.text
-                            color: entry.selected ? Theme.accent : Theme.text
-                            font.bold: entry.selected
-                        }
-                    }
-                }
-                KToolTip {
-                    text: entry.modelData.text
-                    visible: rail.compact && entry.hovered
-                }
-            }
-        }
+        Page { objectName: "tabNow"; name: "now"; glyph: "view-calendar-day"; text: "Today" }
+        Page { objectName: "tabHistory"; name: "history"; glyph: "view-history"; text: "History" }
 
         ListView {
             id: periodList
             objectName: "periodList"
-            visible: !rail.compact
             Layout.fillWidth: true
             Layout.fillHeight: true
+            Layout.minimumHeight: Math.round(Theme.unit * 4)
             clip: true
             spacing: 2
             boundsBehavior: Flickable.StopAtBounds
@@ -100,91 +94,52 @@ Rectangle {
                 onExpandRequested: rail.history.toggle(key)
             }
         }
-        Item {
-            visible: rail.compact
-            Layout.fillHeight: true
-        }
-        Repeater {
-            model: [
-                { name: "settings", tab: "tabSettings", text: "Settings", glyph: "configure" }
-            ]
-            delegate: T.Button {
-                id: entry
-                required property var modelData
-                readonly property bool selected: rail.page === modelData.name
-                objectName: modelData.tab
-                Layout.fillWidth: true
-                implicitHeight: Math.round(Theme.unit * 2.2)
-                hoverEnabled: true
-                Accessible.name: modelData.text
-                onClicked: rail.chosen(modelData.name)
-                background: Rectangle {
-                    radius: Theme.smallRadius
-                    color: entry.selected ? Theme.accentSoft : entry.hovered ? Theme.hover : "transparent"
-                    border.width: entry.visualFocus ? 2 : 0
-                    border.color: Theme.accent
-                }
-                contentItem: Item {
-                    Row {
-                        x: rail.compact ? (parent.width - width) / 2 : Math.round(Theme.unit * 0.6)
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: Math.round(Theme.unit * 0.65)
-                        KIcon {
-                            anchors.verticalCenter: parent.verticalCenter
-                            name: entry.modelData.glyph
-                            color: entry.selected ? Theme.accent : Theme.muted
-                        }
-                        KText {
-                            visible: !rail.compact
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: entry.modelData.text
-                            color: entry.selected ? Theme.accent : Theme.text
-                            font.bold: entry.selected
-                        }
-                    }
-                }
-                KToolTip {
-                    text: entry.modelData.text
-                    visible: rail.compact && entry.hovered
-                }
-            }
-        }
-        // Recorder
+
+        Page { objectName: "tabSettings"; name: "settings"; glyph: "configure"; text: "Settings" }
+
+        // The recorder: its state in the middle, the button under it.
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: recorder.implicitHeight + Math.round(Theme.unit * (rail.compact ? 0.4 : 1.1))
+            implicitHeight: recorder.implicitHeight + Math.round(Theme.unit * 1.1)
             radius: Theme.radius
-            color: rail.compact ? "transparent" : Theme.raised
+            color: Theme.raised
 
             ColumnLayout {
                 id: recorder
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.margins: rail.compact ? 0 : Math.round(Theme.unit * 0.55)
+                anchors.margins: Math.round(Theme.unit * 0.55)
                 spacing: Math.round(Theme.unit * 0.4)
 
-                RowLayout {
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.maximumWidth: recorder.width
-                    spacing: Math.round(Theme.unit * 0.45)
-                    StateDot {
-                        Layout.alignment: Qt.AlignVCenter
-                        kind: rail.logic.stateKind
-                    }
-                    KText {
-                        objectName: "stateLabel"
-                        visible: !rail.compact
-                        Layout.maximumWidth: recorder.width - Math.round(Theme.unit * 1.2)
-                        text: rail.logic.stateLabel
-                        font.bold: true
-                        wrapMode: Text.Wrap
-                        horizontalAlignment: Text.AlignHCenter
+                // A dot and the words, as one group in the middle of the card.
+                Item {
+                    Layout.fillWidth: true
+                    implicitHeight: state_.implicitHeight
+                    Row {
+                        id: group
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: Math.round(Theme.unit * 0.45)
+                        StateDot {
+                            id: dot
+                            objectName: "stateDot"
+                            anchors.verticalCenter: parent.verticalCenter
+                            kind: rail.logic.stateKind
+                        }
+                        KText {
+                            id: state_
+                            objectName: "stateLabel"
+                            property bool elidable: true
+                            width: Math.min(implicitWidth, recorder.width - dot.width - group.spacing)
+                            text: rail.logic.stateLabel
+                            font.bold: true
+                            elide: Text.ElideRight
+                        }
                     }
                 }
                 KText {
                     Layout.fillWidth: true
-                    visible: !rail.compact && text !== ""
+                    visible: text !== ""
                     text: rail.logic.state_ === "off" && rail.logic.status.nextStart
                           ? "Next start: " + rail.logic.status.nextStart : ""
                     color: Theme.muted
@@ -194,25 +149,19 @@ Rectangle {
                 }
                 KButton {
                     objectName: "startButton"
-                    Layout.fillWidth: !rail.compact
-                    Layout.alignment: Qt.AlignHCenter
+                    Layout.fillWidth: true
                     visible: rail.logic.state_ === "stopped"
                     text: "Start recorder"
                     glyph: "media-record"
                     variant: "primary"
-                    display: rail.compact ? T.AbstractButton.IconOnly : T.AbstractButton.TextBesideIcon
-                    tip: rail.compact ? text : ""
                     onClicked: rail.logic.startRecorder()
                 }
                 KButton {
                     objectName: "pauseButton"
-                    Layout.fillWidth: !rail.compact
-                    Layout.alignment: Qt.AlignHCenter
+                    Layout.fillWidth: true
                     visible: rail.logic.state_ !== "stopped"
                     text: rail.logic.status.paused ? "Resume" : "Pause"
                     glyph: rail.logic.status.paused ? "media-playback-start" : "media-playback-pause"
-                    display: rail.compact ? T.AbstractButton.IconOnly : T.AbstractButton.TextBesideIcon
-                    tip: rail.compact ? text : ""
                     onClicked: rail.logic.togglePause()
                 }
             }

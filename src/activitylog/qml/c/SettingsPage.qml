@@ -392,7 +392,7 @@ Item {
                             Layout.preferredWidth: page.unit * 10
                             model: page.logic.deleteLabels
                             currentIndex: page.values ? page.logic.deleteChoices.indexOf(page.values.autoDeleteDays) : 0
-                            displayText: currentIndex < 0 && page.values ? "After " + page.values.autoDeleteDays + " days" : currentText
+                            displayText: currentIndex < 0 && page.values ? page.values.autoDeleteDays + " days" : currentText
                             onActivated: function (index) {
                                 page.logic.chooseAutoDelete(index);
                                 currentIndex = Qt.binding(function () {
@@ -455,6 +455,13 @@ Item {
                                 font.pointSize: Theme.size * 0.9
                                 wrapMode: Text.Wrap
                             }
+                            KText {
+                                Layout.fillWidth: true
+                                text: page.logic.words.privateScope
+                                color: Theme.muted
+                                font.pointSize: Theme.size * 0.9
+                                wrapMode: Text.Wrap
+                            }
                             RowLayout {
                                 visible: page.logic.privateWindows
                                 spacing: Math.round(page.unit * 0.35)
@@ -486,13 +493,17 @@ Item {
                         }
                     }
                     Divider {}
-                    KText { text: page.logic.words.excluded }
-                    KText {
+                    ColumnLayout {
                         Layout.fillWidth: true
-                        text: page.logic.words.excludedNote
-                        color: Theme.muted
-                        font.pointSize: Theme.size * 0.9
-                        wrapMode: Text.Wrap
+                        spacing: 0
+                        KText { text: page.logic.words.excluded }
+                        KText {
+                            Layout.fillWidth: true
+                            text: page.logic.words.excludedNote
+                            color: Theme.muted
+                            font.pointSize: Theme.size * 0.9
+                            wrapMode: Text.Wrap
+                        }
                     }
                     Repeater {
                         model: page.logic.excluded
@@ -594,7 +605,7 @@ Item {
     KDialog {
         id: autoDeleteDialog
         objectName: "autoDeleteDialog"
-        title: page.logic.words.deleteOld
+        title: page.logic.words.deleteTitle
         confirmText: "Turn on"
         confirmName: "confirmAutoDeleteButton"
         KText {

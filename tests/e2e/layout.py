@@ -39,7 +39,8 @@ import design  # noqa: E402
 import sample  # noqa: E402
 import uikit  # noqa: E402
 
-SIZES = ((960, 680), (1920, 1080), (3440, 1440), (1080, 1920))
+# The window of the program, a large screen, a wide one, a tall one, and the smallest window.
+SIZES = ((960, 680), (1920, 1080), (3440, 1440), (1080, 1920), (720, 480))
 ZOOMS = (1.0, 1.5, 2.0)
 SHOTS = OUT / "layout"
 SHOTS.mkdir(exist_ok=True)
@@ -123,7 +124,7 @@ VIEWS += list(design.extra_views())
 only = os.environ.get("AL_VIEWS", "")
 found = {}
 measured = 0
-sizes = [SIZES[int(i)] for i in os.environ.get("AL_SIZES", "0,1,2,3").split(",")]
+sizes = [SIZES[int(i)] for i in os.environ.get("AL_SIZES", "0,1,2,3,4").split(",")]
 for theme in os.environ.get("AL_THEMES", "light,dark").split(","):
     appearance.setTheme(theme)
     pump(1)

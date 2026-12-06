@@ -22,7 +22,8 @@ TEXT_PROBE = "focusedApp"
 # Items that must share an edge, per screen of the layout test.
 _TABLE = (("right", ("headFocused", "cellFocused")), ("right", ("headIdle", "cellIdle")),
           ("right", ("headBackground", "cellBackground")), ("right", ("entryDuration",)))
-_SETTINGS = (("right", ("startWithPcSwitch", "widgetSwitch", "themeCombo", "designCombo", "zoomCombo")),
+_SETTINGS = (("right", ("startWithPcSwitch", "widgetSwitch", "themeCombo", "designCombo", "zoomCombo", "dayMode_*",
+                        "dayStartField", "idleCombo", "autoDeleteCombo")),
              ("left", ("dayMode_*",)), ("left", ("dayFrom_*",)),
              ("right", ("reminderLimit",)), ("right", ("removeReminder_*", "addReminderButton")),
              ("right", ("removeExcluded_*", "addExcludedButton")), ("left", ("excludedName",)))
@@ -38,16 +39,11 @@ def pages_reachable():
 
 def open_page(name):
     """`name` is "now", "history" or "settings"."""
-    if find("periodPopupList") is not None:
-        press(Qt.Key.Key_Escape)
-        pump(0.3)
     click({"now": "tabNow", "history": "tabHistory", "settings": "tabSettings"}[name])
 
 
 def show_periods():
-    """Makes the list of periods visible: in the side bar, or from the button of a narrow window."""
-    if find("period_today") is None and find("periodMore") is not None:
-        click("periodMore")
+    """The list of periods is always in the side bar."""
 
 
 def select_period(key):
@@ -120,8 +116,6 @@ def _dialog():
 def _periods():
     open_page("history")
     select_period("week")
-    if find("periodMore") is not None:
-        click("periodMore")
 
 
 def extra_views():
@@ -135,9 +129,6 @@ def close_extras():
         click("cancelDeleteButton")
     if find("excludedFieldList") is not None:
         click("excludedFieldOpen")
-    if find("periodPopupList") is not None:
-        press(Qt.Key.Key_Escape)
-        pump(0.3)
 
 
 def _value(item, name):
@@ -183,19 +174,17 @@ def extra_checks(check, backend):
     width = window.property("width")
     window.setProperty("width", 720)
     pump(1)
-    check("d a narrow window has a button for the periods in place of the list",
-          find("periodMore") is not None and find("period_today") is None)
-    click("periodMore")
-    pump(0.5)
-    check("d the button lists the periods", find("period_yesterday") is not None)
-    press(Qt.Key.Key_Escape)
-    pump(0.5)
-    check("d Escape closes that list", find("periodPopupList") is None)
-    click("periodMore")
-    pump(0.5)
-    click("period_week")
-    pump(0.5)
-    check("d choosing from that list closes it and shows the period",
-          find("periodPopupList") is None and label("periodHeading") == "Last 7 days", label("periodHeading"))
+    check("d a narrow window keeps the side bar with its periods and its recording state",
+          all(find(name) is not None for name in ("period_today", "tabNow", "stateLabel", "stateDot"))
+          and (find("pauseButton") or find("startButton")) is not None)
+    rail = find("tabNow").parentItem()
+    check("d the side bar takes at most a third of a narrow window", rail.width() <= window.property("width") / 3 + 1,
+          f"{rail.width()} of {window.property('width')}")
     window.setProperty("width", width)
     pump(1)
+    dot, words, button = find("stateDot"), find("stateLabel"), find("pauseButton") or find("startButton")
+    left = dot.mapToScene(QPointF(0, 0)).x()
+    right = words.mapToScene(QPointF(words.property("contentWidth"), 0)).x()
+    middle = button.mapToScene(QPointF(button.width() / 2, 0)).x()
+    check("d the recording state is centered over its button", abs((left + right) / 2 - middle) <= 1.5,
+          f"state {(left + right) / 2:.1f}, button {middle:.1f}")
