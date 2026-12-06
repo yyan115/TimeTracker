@@ -2,6 +2,8 @@
 from datetime import date, datetime, timedelta
 import json
 import os
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -140,6 +142,56 @@ class DayPictureTests(support.TemporaryHome):
         picture = app.Backend()._day_picture(rows, TODAY)
         self.assertEqual(picture["longest"]["app"], "Editor")
         self.assertEqual([s["app"] for s in picture["segments"]], ["Desktop", "Editor"])
+
+
+class LayoutTests(support.TemporaryHome):
+    def test_the_layout_defaults_to_b_and_ignores_unknown_values(self):
+        from activitylog import appearance
+        self.assertEqual(appearance.saved_design(), "b")
+        appearance.save_design("c")
+        self.assertEqual(appearance.saved_design(), "c")
+        (paths.config_dir() / "window.json").write_text('{"design": "x"}')
+        self.assertEqual(appearance.saved_design(), "b")
+        (paths.config_dir() / "window.json").write_text("[1]")
+        self.assertEqual(appearance.saved_design(), "b")
+
+    def test_saving_the_layout_keeps_the_theme_and_the_text_size(self):
+        from activitylog import appearance
+        paths.ensure_private(paths.config_dir())
+        (paths.config_dir() / "window.json").write_text('{"theme": "dark", "zoom": 1.5}')
+        appearance.save_design("a")
+        self.assertEqual(json.loads((paths.config_dir() / "window.json").read_text()),
+                         {"theme": "dark", "zoom": 1.5, "design": "a"})
+
+    def test_choosing_a_layout_asks_for_a_restart_once(self):
+        from PySide6.QtGui import QFont
+        from activitylog import appearance
+
+        class Stub:
+            def font(self):
+                return QFont()
+
+            def setFont(self, font):
+                pass
+
+        window = appearance.Appearance(Stub())
+        asked = []
+        window.restartRequested.connect(lambda: asked.append(window.design))
+        self.assertEqual(window.design, "b")
+        window.setDesign("b")  # Already in use.
+        window.setDesign("nonsense")
+        window.setDesign("a")
+        window.setDesign("a")
+        self.assertEqual((asked, appearance.saved_design()), (["a"], "a"))
+
+    def test_the_command_line_switch_changes_only_known_layouts(self):
+        from activitylog import appearance
+        done = subprocess.run([sys.executable, "-P", str(support.SOURCE / "main.py"), "layout", "x"],
+                              capture_output=True, text=True, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+        self.assertEqual(done.returncode, 2)
+        done = subprocess.run([sys.executable, "-P", str(support.SOURCE / "main.py"), "layout", "a"],
+                              capture_output=True, text=True, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+        self.assertEqual((done.returncode, appearance.saved_design()), (0, "a"), done.stderr)
 
 
 class PreviewTests(support.TemporaryHome):

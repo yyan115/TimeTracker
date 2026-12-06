@@ -5,14 +5,22 @@ computer only. It is delivered as one AppImage.
 
 ## Use
 
-Run `activity-log.appimage`. A side bar names the pages and holds the recording
-state with Pause.
+Run `activity-log.appimage`. The window comes in three layouts. **Settings, Layout**
+chooses one, and the window starts again with it. The command
+`activity-log.appimage layout a|b|c` does the same. The desktop widget follows the
+layout. The pages are the same in all three.
 
 | Page | Contents |
 |---|---|
-| Today | Focused time, idle time, longest stretch, apps used, focused window, the day as a colored strip, apps, other open windows |
-| History | Today, Yesterday, 7 days, Month and **All periods**; a chart; apps and timeline; search, export and delete |
-| Settings | General, Recording hours, Reminders, Records, Privacy, with links that scroll to each |
+| Today (Now in the KDE style) | Focused time, idle time, longest stretch, apps, the window in front, other open windows, today's apps |
+| History | Today, Yesterday, Last 7 days, months and days; a chart of the days; apps and timeline; search, export and delete |
+| Settings | General, recording hours, reminders, records, privacy |
+
+| Layout | Look |
+|---|---|
+| Dashboard (b, the default) | A side bar with the recording state and Pause, large figures, a colored strip of the day, a chart of each day, cards |
+| KDE style (a) | A sidebar with the periods in it, cards and settings tabs. It uses the controls and colors of the desktop |
+| Compact (c) | One narrow column with the pages named at the top, a large total and few lines |
 
 In the chart of several days, a column opens its day. Point at the day strip to
 see the app and its times.
@@ -83,8 +91,8 @@ text size, and `colors.json` the chart color of each app.
 |---|---|---|
 | Window reporter | `kwin/windows.js` | Runs in KWin and sends the window list on each change |
 | Recorder | `recorder.py`, `engine.py`, `store.py` | The only writer of records |
-| Window | `app.py`, `appearance.py`, `qml/` | Reads records and sends requests to the recorder |
-| Page logic | `qml/logic/` | State and actions of the pages, apart from their layout |
+| Window | `app.py`, `appearance.py`, `qml/a`, `qml/b`, `qml/c` | Reads records and sends requests to the recorder. One folder of screens for each layout |
+| Page logic | `qml/logic/` | State and actions of the pages, shared by the three layouts |
 | Icons and colors | `appicons.py`, `appcolors.py` | Icon of each app name, and a lasting chart color |
 | Reminders | `reminders.py` | Decides which limits are passed. The recorder sends them with `notify-send` |
 | Choices | `suggestions.py` | Apps and titles offered for exclusions and reminders |
@@ -96,6 +104,7 @@ text size, and `colors.json` the chart color of each app.
 ```sh
 ./build.sh                                              # build/activity-log.appimage
 ./build.sh --preview A                                  # a copy that only opens the window
+AL_DESIGN=a python3 tests/e2e/session.py tests/e2e/ui.py  # a, b or c: the layout under test
 ./tests/run-all.sh                                      # build and every test, about 40 minutes
 python3 -m unittest discover -s tests -t tests          # unit tests
 python3 tests/e2e/session.py tests/e2e/record.py        # recording

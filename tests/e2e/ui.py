@@ -37,7 +37,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 
 from lib import (APPIMAGE, OUT, Pointer, TestWindow, close_window, screenshot, activate, check, client, config, desktop_entry, finish,  # noqa: E402
                  install_appimage, paths, pump, set_settings, start_recorder, status, stop_recorder, store, today,
-                 wait_for, window_with, windows)
+                 use_design, wait_for, window_with, windows)
 from activitylog import app as gui, integration  # noqa: E402
 import design  # noqa: E402
 import uikit  # noqa: E402
@@ -86,6 +86,7 @@ pump(3)
 activate("Quarterly report")
 pump(2)
 
+use_design()
 gui.configure(qt_application)
 engine, backend = gui.create(qt_application)
 window = engine.rootObjects()[0]
@@ -507,6 +508,22 @@ for level in (0.7, 1.5, 2.0):
 design.reveal("zoomCombo")
 choose("zoomCombo", 3)
 check("n2 the size can be chosen in Settings", appearance.property("zoom") == 1.0 and saved_window()["zoom"] == 1.0)
+
+print("== Layout")
+KEYS = ("a", "b", "c")
+current = appearance.property("design")
+check("l the window shows the layout that was saved", current == os.environ.get("AL_DESIGN", "b"), current)
+restarts = []
+appearance.restartRequested.connect(lambda: restarts.append(appearance.property("design")))
+other = next(key for key in KEYS if key != current)
+design.reveal("designCombo")
+choose("designCombo", KEYS.index(other))
+check("l choosing a layout saves it and asks for a restart",
+      saved_window()["design"] == other and restarts == [other], f"{saved_window()} {restarts}")
+check("l the choice keeps the theme and the text size", saved_window()["theme"] == "system" and saved_window()["zoom"] == 1.0)
+choose("designCombo", KEYS.index(current))
+check("l choosing the first layout again restores it", saved_window()["design"] == current and restarts == [other, current])
+design.reveal("themeCombo")
 
 print("== Idle limit")
 design.reveal("idleCombo")

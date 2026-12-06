@@ -11,7 +11,7 @@ Item {
 
     readonly property int unit: Theme.unit
     readonly property var values: logic.values
-    readonly property int column: Math.min(width - Theme.pad * 3, unit * 44)
+    readonly property int column: Math.min(width - Theme.pad * 3, Theme.column)
     readonly property bool narrow: column < unit * 33
     readonly property var sections: [
         { key: "general", text: "General" }, { key: "recording", text: "Recording" },
@@ -46,11 +46,14 @@ Item {
             }
             Flow {
                 Layout.fillWidth: true
+                // The words, not the buttons around them, start on the page's edge.
+                Layout.leftMargin: -Math.round(page.unit * 0.7)
                 spacing: Math.round(page.unit * 0.3)
                 Repeater {
                     model: page.sections
                     delegate: KButton {
                         required property var modelData
+                        variant: "ghost"
                         objectName: "section_" + modelData.key
                         text: modelData.text
                         onClicked: page.scrollTo(modelData.key)
@@ -139,6 +142,21 @@ Item {
                             onActivated: function (index) {
                                 appearance.setTheme(page.logic.themeKeys[index]);
                                 currentIndex = Qt.binding(function () { return page.logic.themeKeys.indexOf(appearance.theme); });
+                            }
+                        }
+                    }
+                    Divider {}
+                    SettingRow {
+                        title: "Layout"
+                        note: "The window starts again"
+                        narrow: page.narrow
+                        KSelect {
+                            objectName: "designCombo"
+                            Layout.preferredWidth: page.unit * 10
+                            model: page.logic.designLabels
+                            currentIndex: page.logic.designKeys.indexOf(appearance.design)
+                            onActivated: function (index) {
+                                appearance.setDesign(page.logic.designKeys[index]);
                             }
                         }
                     }

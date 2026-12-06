@@ -1,0 +1,69 @@
+import QtQuick
+import QtQuick.Layouts
+import QtQuick.Templates as T
+
+// A question with a confirm button and a cancel button.
+T.Dialog {
+    id: dialog
+
+    property string confirmText: "Delete"
+    property string confirmName: ""
+    property string cancelName: ""
+    property bool destructive: true
+    default property alias body: bodyColumn.data
+
+    modal: true
+    focus: true
+    parent: T.Overlay.overlay
+    anchors.centerIn: parent
+    width: Math.min(Theme.unit * 26, parent ? parent.width * 0.9 : 400)
+    implicitHeight: implicitHeaderHeight + implicitContentHeight + implicitFooterHeight + topPadding + bottomPadding
+    padding: Theme.pad
+    topPadding: 0
+
+    T.Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, Theme.dark ? 0.6 : 0.35) }
+
+    header: Item {
+        implicitHeight: heading.implicitHeight + Theme.pad * 2
+        KText {
+            id: heading
+            x: Theme.pad
+            y: Theme.pad
+            width: parent.width - Theme.pad * 2
+            text: dialog.title
+            font.pointSize: Theme.size * 1.2
+            font.bold: true
+            wrapMode: Text.Wrap
+        }
+    }
+    contentItem: ColumnLayout {
+        id: bodyColumn
+        spacing: Theme.gap
+    }
+    footer: Item {
+        implicitHeight: buttons.implicitHeight + Theme.pad * 2
+        Row {
+            id: buttons
+            anchors.right: parent.right
+            anchors.rightMargin: Theme.pad
+            anchors.verticalCenter: parent.verticalCenter
+            spacing: Theme.gap
+            KButton {
+                objectName: dialog.cancelName
+                text: "Cancel"
+                onClicked: dialog.reject()
+            }
+            KButton {
+                objectName: dialog.confirmName
+                text: dialog.confirmText
+                variant: dialog.destructive ? "danger" : "primary"
+                onClicked: dialog.accept()
+            }
+        }
+    }
+    background: Rectangle {
+        radius: Theme.radius
+        color: Theme.surface
+        border.color: Theme.strongBorder
+    }
+}

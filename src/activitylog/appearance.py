@@ -9,6 +9,9 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPalette
 from . import paths
 
 THEMES = ("system", "light", "dark")
+# The window comes in three layouts. A is the KDE style, B a dashboard, C a compact column.
+DESIGNS = ("a", "b", "c")
+DEFAULT_DESIGN = "b"
 SCHEMES = {name: Path(f"/usr/share/color-schemes/Breeze{name.title()}.colors") for name in ("light", "dark")}
 ZOOM_LEVELS = (0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0)
 WHEEL_STEP = 120  # One notch of a mouse wheel, in eighths of a degree.
@@ -59,31 +62,56 @@ def nearest_level(zoom):
     return min(ZOOM_LEVELS, key=lambda level: abs(level - zoom))
 
 
+def _file():
+    return paths.config_dir() / "window.json"
+
+
+def _saved():
+    try:
+        saved = json.loads(_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return saved if isinstance(saved, dict) else {}
+
+
+def saved_design():
+    """The layout chosen last. It decides the style of the controls, so it is read first."""
+    design = _saved().get("design")
+    return design if design in DESIGNS else DEFAULT_DESIGN
+
+
+def save_design(design):
+    """Keeps the other choices in the file."""
+    saved = _saved()
+    saved["design"] = design
+    paths.ensure_private(paths.config_dir())
+    paths.write_atomic(_file(), json.dumps(saved) + "\n")
+
+
 class Appearance(QObject):
     changed = Signal()
+    # The window is started again, because the controls of a layout are chosen at start.
+    restartRequested = Signal()
 
     def __init__(self, application, parent=None):
         super().__init__(parent)
         self.application = application
         self.base_font = QFont(application.font())
         self._wheel = 0
-        self._theme, self._zoom = "system", 1.0
+        self._theme, self._zoom, self._design = "system", 1.0, saved_design()
         try:
-            saved = json.loads(self._file().read_text(encoding="utf-8"))
+            saved = _saved()
             if saved.get("theme") in THEMES:
                 self._theme = saved["theme"]
             self._zoom = nearest_level(float(saved.get("zoom", 1.0)))
-        except (OSError, ValueError, TypeError, AttributeError):
+        except (ValueError, TypeError):
             pass
-
-    @staticmethod
-    def _file():
-        return paths.config_dir() / "window.json"
 
     def _save(self):
         try:
             paths.ensure_private(paths.config_dir())
-            paths.write_atomic(self._file(), json.dumps({"theme": self._theme, "zoom": self._zoom}) + "\n")
+            paths.write_atomic(_file(), json.dumps({"theme": self._theme, "zoom": self._zoom,
+                                                    "design": self._design}) + "\n")
         except OSError:
             pass  # The choice still applies to this window.
 
@@ -115,6 +143,10 @@ class Appearance(QObject):
     def theme(self):
         return self._theme
 
+    @Property(str, notify=changed)
+    def design(self):
+        return self._design
+
     @Property(bool, notify=changed)
     def dark(self):
         """Whether the colors in use are a dark scheme."""
@@ -144,6 +176,14 @@ class Appearance(QObject):
             self._save()
             self._apply_theme()
             self.changed.emit()
+
+    @Slot(str)
+    def setDesign(self, design):
+        if design in DESIGNS and design != self._design:
+            self._design = design
+            self._save()
+            self.changed.emit()
+            self.restartRequested.emit()
 
     @Slot(float)
     def setZoom(self, zoom):

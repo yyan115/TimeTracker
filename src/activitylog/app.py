@@ -6,8 +6,8 @@ from pathlib import Path
 import sys
 import time
 
-from PySide6.QtCore import (ClassInfo, Property, QAbstractListModel, QByteArray, QModelIndex, QObject, Qt, QUrl,
-                            Signal, Slot)
+from PySide6.QtCore import (ClassInfo, Property, QAbstractListModel, QByteArray, QModelIndex, QObject, Qt, QTimer,
+                            QUrl, Signal, Slot)
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
@@ -16,7 +16,7 @@ from PySide6.QtWidgets import QApplication
 
 from . import (APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, PREVIEW, VERSION, appcolors, client, config, history,
                integration, paths, schedule, store, suggestions)
-from .appearance import Appearance
+from .appearance import Appearance, saved_design
 from .appicons import AppIcons
 from .engine import DESKTOP
 
@@ -529,9 +529,10 @@ class Backend(QObject):
 class SingleInstance(QObject):
     """Raises the open window when the program is started again."""
 
-    def __init__(self, window):
+    def __init__(self, window, layout=""):
         super().__init__()
         self.window = window
+        self.layout = layout  # The layout this window was started with.
 
     @Slot(str)
     def Activate(self, token):
@@ -540,6 +541,19 @@ class SingleInstance(QObject):
         self.window.show()
         self.window.raise_()
         self.window.requestActivate()
+
+    @Slot()
+    def Restart(self):
+        restart()
+
+    @Slot(result=str)
+    def Layout(self):
+        return self.layout
+
+
+def restart():
+    """Starts the program again in the same process, so the saved layout applies."""
+    QTimer.singleShot(150, lambda: os.execv(sys.executable, sys.orig_argv))
 
 
 def _activate_running_instance():
@@ -571,7 +585,7 @@ def create(application):
     appearance = Appearance(application, engine)
     engine.rootContext().setContextProperty("backend", backend)
     engine.rootContext().setContextProperty("appearance", appearance)
-    engine.load(QUrl.fromLocalFile(str(QML / "Main.qml")))
+    engine.load(QUrl.fromLocalFile(str(QML / appearance.design / "Main.qml")))
     if engine.rootObjects():
         engine.rootObjects()[0].installEventFilter(appearance)
         appearance.apply()  # After loading, so the saved size applies once.
@@ -585,7 +599,8 @@ def configure(application):
     application.setDesktopFileName(DESKTOP_ID)
     application.setWindowIcon(QIcon(str(Path(__file__).parent / "icon.svg")))
     if not os.environ.get("QT_QUICK_CONTROLS_STYLE"):
-        QQuickStyle.setStyle("Basic")  # The window draws its own controls.
+        # Layout A uses the controls of the desktop. B and C draw their own.
+        QQuickStyle.setStyle("org.kde.desktop" if saved_design() == "a" else "Basic")
 
 
 def run():
@@ -604,7 +619,8 @@ def run():
     engine, backend = create(application)
     if not engine.rootObjects():
         return 1
-    instance = SingleInstance(engine.rootObjects()[0])
+    engine.rootContext().contextProperty("appearance").restartRequested.connect(restart)
+    instance = SingleInstance(engine.rootObjects()[0], engine.rootContext().contextProperty("appearance").design)
     QDBusConnection.sessionBus().registerObject(APP_PATH, instance, QDBusConnection.RegisterOption.ExportAllSlots)
     result = application.exec()
     # QML must be torn down before the backend it refers to.

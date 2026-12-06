@@ -6,7 +6,7 @@ import sys
 
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
-from . import DESKTOP_ID, PREVIEW, RECORDER_PATH, RECORDER_SERVICE
+from . import APP_PATH, APP_SERVICE, DESKTOP_ID, PREVIEW, RECORDER_PATH, RECORDER_SERVICE
 
 
 class Unavailable(Exception):
@@ -21,6 +21,16 @@ def call(method, *arguments, timeout=5000):
         raise Unavailable(reply.errorMessage())
     values = reply.arguments()
     return values[0] if values else None
+
+
+def app_running():
+    bus = QDBusConnection.sessionBus()
+    return bus.isConnected() and bus.interface().isServiceRegistered(APP_SERVICE).value()
+
+
+def call_app(method):
+    message = QDBusMessage.createMethodCall(APP_SERVICE, APP_PATH, APP_SERVICE, method)
+    QDBusConnection.sessionBus().call(message, QDBus.CallMode.NoBlock)
 
 
 def running():
