@@ -52,9 +52,9 @@ def marked(item, name):
 
 
 def layer(item):
-    """Popups and dialogs are drawn over the page, so they are measured apart."""
+    """Popups, dialogs and hover cards are drawn over the page, so they are measured apart."""
     for parent in [item, *ancestors(item)]:
-        if any("QQuickPopupItem" in name for name in classes(parent)):
+        if parent.property("floating") or any("QQuickPopupItem" in name for name in classes(parent)):
             return id(parent)
     return 0
 

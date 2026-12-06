@@ -23,7 +23,7 @@ from .engine import DESKTOP
 QML = Path(__file__).parent / "qml"
 ICON = Path(__file__).parent / "icon.svg"
 COLOR_DAYS = 30  # Records that decide which apps get a chart color.
-COLOR_SECONDS = 60.0
+COLOR_SECONDS = 600.0
 TODAY_APPS = 8
 
 
@@ -208,7 +208,7 @@ class Backend(QObject):
         used = {}
         for day in store.list_days(paths.data_dir()):
             if day > today - timedelta(days=COLOR_DAYS):
-                for row in store.read_day(paths.data_dir(), day):
+                for row in history.read_day(paths.data_dir(), day):
                     used[row.app] = used.get(row.app, 0) + row.seconds
         self._slots = appcolors.update(sorted(used, key=lambda app: (-used[app], app.casefold())))
         self._slots_read = time.monotonic()

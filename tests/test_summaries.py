@@ -63,6 +63,35 @@ class ChartTests(support.TemporaryHome):
         self.assertEqual(totals[0]["apps"], {"Game": 30})
 
 
+class CacheTests(support.TemporaryHome):
+    def setUp(self):
+        super().setUp()
+        self.data = paths.ensure_private(paths.data_dir())
+        self.path = store.day_path(self.data, TODAY)
+
+    def write(self, *rows):
+        self.path.write_bytes(store.header() + b"".join(store.encode(r) for r in rows))
+
+    def test_an_unchanged_file_is_not_read_again(self):
+        self.write(row(TODAY, 10, 0, 60, "Editor"))
+        first = history.read_day(self.data, TODAY)
+        with patch.object(history.store, "read_day", side_effect=AssertionError("read again")):
+            self.assertIs(history.read_day(self.data, TODAY), first)
+
+    def test_a_changed_file_is_read_again(self):
+        self.write(row(TODAY, 10, 0, 60, "Editor"))
+        history.read_day(self.data, TODAY)
+        os.utime(self.path, ns=(1, 1))
+        self.write(row(TODAY, 10, 0, 90, "Editor"))
+        self.assertEqual([r.seconds for r in history.read_day(self.data, TODAY)], [90])
+
+    def test_a_deleted_file_gives_no_rows(self):
+        self.write(row(TODAY, 10, 0, 60, "Editor"))
+        history.read_day(self.data, TODAY)
+        self.path.unlink()
+        self.assertEqual(history.read_day(self.data, TODAY), [])
+
+
 class ColorTests(support.TemporaryHome):
     def test_an_app_keeps_its_color_when_the_order_changes(self):
         first = appcolors.assign({}, ["A", "B", "C"])

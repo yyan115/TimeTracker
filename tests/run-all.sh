@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the AppImage and runs every test. Takes about half an hour, mostly
+# Builds the AppImage and runs every test. Takes about 40 minutes, mostly
 # waiting for real delays. Logs and screenshots are written to build/e2e.
 set -uo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
@@ -29,6 +29,7 @@ for theme in light dark; do
     run "window-$theme" env AL_THEME=$theme python3 tests/e2e/session.py tests/e2e/ui.py
     run "widget-$theme" env AL_THEME=$theme python3 tests/e2e/session.py tests/e2e/widget.py --outputs 3
 done
+run layout python3 tests/e2e/session.py tests/e2e/layout.py --width 3440 --height 1920 --timeout 1800
 run system python3 tests/e2e/session.py tests/e2e/system.py --xwayland
 run scripts python3 tests/e2e/session.py tests/e2e/scripts.py
 # No program error or screen warning may appear in any log, even where every check passed.
