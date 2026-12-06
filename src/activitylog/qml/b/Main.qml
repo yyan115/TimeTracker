@@ -10,7 +10,8 @@ ApplicationWindow {
     objectName: "window"
     width: 960
     height: 680
-    minimumWidth: 720
+    // Wide enough for the side bar and a page at the text size in use, and never wider than the screen.
+    minimumWidth: Math.min(Math.max(720, Math.round(Theme.unit * 36)), Screen.desktopAvailableWidth)
     // Never lower than the side bar needs, which grows with the text size.
     minimumHeight: Math.max(480, side.minimumNeeded)
     visible: true

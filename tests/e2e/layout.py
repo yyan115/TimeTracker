@@ -41,7 +41,7 @@ import uikit  # noqa: E402
 
 # The window of the program, a large screen, a wide one, a tall one, and the smallest window.
 SIZES = ((960, 680), (1920, 1080), (3440, 1440), (1080, 1920), (720, 480))
-ZOOMS = (1.0, 1.5, 2.0)
+ZOOMS = tuple(float(z) for z in os.environ.get("AL_ZOOMS", "1.0,1.5,2.0").split(","))
 SHOTS = OUT / "layout"
 SHOTS.mkdir(exist_ok=True)
 
@@ -72,8 +72,9 @@ appearance = engine.rootContext().contextProperty("appearance")
 
 
 def resize(width, height):
-    window.setWidth(width)
-    window.setHeight(height)
+    # A window manager keeps a window from becoming smaller than it asks to be.
+    window.setWidth(max(width, window.property("minimumWidth")))
+    window.setHeight(max(height, window.property("minimumHeight")))
     pump(0.8)
 
 
@@ -134,6 +135,7 @@ for theme in os.environ.get("AL_THEMES", "light,dark").split(","):
         for zoom in ZOOMS:
             appearance.setZoom(zoom)
             pump(0.8)
+            resize(width, height)  # The smallest window grows with the text size.
             for name, show in VIEWS:
                 if only and not name.startswith(only):
                     continue

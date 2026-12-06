@@ -178,7 +178,8 @@ Item {
                     readonly property bool narrow: width < page.unit * 29
                     readonly property bool withBar: width >= page.unit * 36
                     readonly property int appColumn: Math.min(page.unit * 11, width * 0.28)
-                    readonly property int timeColumn: Math.min(page.unit * 5.4, width * 0.17)
+                    // Wide enough for the longest time, such as 19h 27m, at any text size.
+                    readonly property int timeColumn: Math.round(page.unit * 5.8)
                     readonly property int toggleColumn: Math.round(page.unit * 1.6)
 
                     RowLayout {

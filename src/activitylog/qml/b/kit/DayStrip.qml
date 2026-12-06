@@ -9,6 +9,8 @@ Item {
     property var picture: ({ segments: [], ticks: [], from: 0, to: 0 })
     property int barHeight: Math.round(Theme.unit * 1.5)
     readonly property real span: Math.max(1, picture.to - picture.from)
+    // Every other label, or fewer, is shown when all of them would touch.
+    readonly property int every: Math.max(1, Math.ceil(picture.ticks.length * Theme.unit * 4.2 / Math.max(1, width)))
     property string hoverText: ""
     property real hoverAt: 0
 
@@ -71,7 +73,7 @@ Item {
             x: Math.max(0, Math.min(strip.place(modelData.at) - width / 2, strip.width - width))
             y: strip.barHeight + 2
             // Every other label is left out when they would meet.
-            visible: index % Math.max(1, Math.ceil(strip.picture.ticks.length * (implicitWidth + 12) / Math.max(1, strip.width))) === 0
+            visible: index % strip.every === 0
             text: modelData.label
             color: Theme.muted
             font.pointSize: Theme.size * 0.85
