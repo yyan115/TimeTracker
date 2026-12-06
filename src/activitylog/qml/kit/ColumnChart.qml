@@ -135,6 +135,7 @@ Item {
 
     Rectangle {
         id: card
+        property bool floating: true
         readonly property var day: chart.hovered >= 0 && chart.hovered < chart.days.length ? chart.days[chart.hovered] : null
         visible: day !== null
         z: 3

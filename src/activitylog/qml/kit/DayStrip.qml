@@ -79,6 +79,7 @@ Item {
     }
 
     Rectangle {
+        property bool floating: true
         visible: pointer.hovered && strip.hoverText !== ""
         z: 2
         x: Math.max(0, Math.min(strip.hoverAt - width / 2, strip.width - width))
