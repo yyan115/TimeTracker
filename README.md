@@ -5,22 +5,14 @@ computer only. It is delivered as one AppImage.
 
 ## Use
 
-Run `activity-log.appimage`. The window comes in three layouts. **Settings, Layout**
-chooses one, and the window starts again with it. The command
-`activity-log.appimage layout a|b|c` does the same. The desktop widget follows the
-layout. The pages are the same in all three.
+Run `activity-log.appimage`. A side bar names the pages and holds the recording state
+with Pause.
 
 | Page | Contents |
 |---|---|
-| Today (Now in the KDE style) | Focused time, idle time, longest stretch, apps, the window in front, other open windows, today's apps |
-| History | Today, Yesterday, Last 7 days, months and days; a chart of the days; apps and timeline; search, export and delete |
-| Settings | General, recording hours, reminders, records, privacy |
-
-| Layout | Look |
-|---|---|
-| Dashboard (b, the default) | A side bar with the recording state and Pause, large figures, a colored strip of the day, a chart of each day, cards |
-| KDE style (a) | A sidebar with the periods in it, cards and settings tabs. It uses the controls and colors of the desktop |
-| Compact (c) | One narrow column with the pages named at the top, a large total and few lines |
+| Today | The window in front, the day as a colored strip with the total and idle time, the apps used today, other open windows |
+| History | The periods in the side bar: Today, Yesterday, Last 7 days, months and days. A chart of the days, the apps and the timeline, with search, export and delete |
+| Settings | General, recording hours, reminders, data, privacy |
 
 In the chart of several days, a column opens its day. Point at the day strip to
 see the app and its times.
@@ -33,8 +25,9 @@ Text size changes with Ctrl + scroll, Ctrl + plus and Ctrl + minus. Ctrl + 0
 restores it. Theme and text size apply to the window. The widget follows the
 desktop.
 
-A reminder names an app or a title word and a number of minutes. One
-notification appears each day when that time is passed. Idle time counts.
+A reminder names an app or a window title word and a number of minutes. A
+notification appears once a day when that app or title has been in front for that
+time. Idle time counts.
 
 Both fields for Excluded titles and Reminders offer apps and titles from the last
 30 days, and show what a word matches before it is added. Each excluded entry
@@ -104,7 +97,7 @@ text size, and `colors.json` the chart color of each app.
 ```sh
 ./build.sh                                              # build/activity-log.appimage
 ./build.sh --preview A                                  # a copy that only opens the window
-AL_DESIGN=a python3 tests/e2e/session.py tests/e2e/ui.py  # a, b or c: the layout under test
+AL_DESIGN=a AL_LAYOUTS=1 python3 tests/e2e/session.py tests/e2e/ui.py  # the layout under test: a, b or c
 ./tests/run-all.sh                                      # build and every test, about 40 minutes
 python3 -m unittest discover -s tests -t tests          # unit tests
 python3 tests/e2e/session.py tests/e2e/record.py        # recording

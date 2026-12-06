@@ -1,7 +1,7 @@
 """Activity Log: a local record of the windows used on a KDE Plasma desktop."""
 from pathlib import Path
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 APP_NAME = "Activity Log"
 DESKTOP_ID = "activity-log"
 WIDGET_ID = "org.activitylog.widget"
