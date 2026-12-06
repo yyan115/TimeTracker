@@ -80,10 +80,12 @@ PlasmoidItem {
 
             RowLayout {
                 Layout.fillWidth: true
-                Kirigami.Heading {
+                PlasmaComponents.Label {
                     Layout.fillWidth: true
-                    level: 3
-                    text: "Activity"
+                    text: root.running && root.status.current ? root.status.current.app : "Activity Log"
+                    font.bold: true
+                    elide: Text.ElideRight
+                    textFormat: Text.PlainText
                 }
                 Rectangle {
                     implicitWidth: Kirigami.Units.gridUnit * 0.5
@@ -93,37 +95,23 @@ PlasmoidItem {
                          : root.state_ === "error" || root.state_ === "stopped" ? Kirigami.Theme.negativeTextColor
                          : Kirigami.Theme.neutralTextColor
                 }
-                PlasmaComponents.Label {
-                    text: root.stateLabels[root.state_] || root.state_
-                }
+                PlasmaComponents.Label { text: root.stateLabels[root.state_] || root.state_ }
             }
-
-            RowLayout {
-                Layout.fillWidth: true
+            PlasmaComponents.Label {
                 visible: root.running && !!root.status.current
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    spacing: 0
-                    PlasmaComponents.Label {
-                        Layout.fillWidth: true
-                        text: visible && root.status.current ? root.status.current.app : ""
-                        font.bold: true
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                    }
-                    PlasmaComponents.Label {
-                        Layout.fillWidth: true
-                        visible: text !== ""
-                        text: root.running && root.status.current ? root.status.current.title : ""
-                        elide: Text.ElideRight
-                        opacity: 0.7
-                        textFormat: Text.PlainText
-                    }
-                }
-                PlasmaComponents.Label {
-                    Layout.alignment: Qt.AlignTop
-                    text: root.running && root.status.current ? root.duration(root.now - root.status.current.since) : ""
-                }
+                text: root.running && root.status.current ? root.duration(root.now - root.status.current.since) : ""
+                font.pointSize: Kirigami.Theme.defaultFont.pointSize * 2.3
+                font.bold: true
+                Layout.topMargin: -Kirigami.Units.smallSpacing
+            }
+            PlasmaComponents.Label {
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: root.running && root.status.current ? root.status.current.title : ""
+                elide: Text.ElideRight
+                opacity: 0.75
+                textFormat: Text.PlainText
+                Layout.topMargin: -Kirigami.Units.smallSpacing
             }
 
             PlasmaComponents.Label {
@@ -136,31 +124,40 @@ PlasmoidItem {
             PlasmaComponents.Label {
                 visible: root.running
                 text: visible ? root.status.topLabel : ""
-                opacity: 0.7
+                font.bold: true
             }
 
             Repeater {
                 model: root.running ? root.status.top : []
-                delegate: ColumnLayout {
+                delegate: RowLayout {
                     required property var modelData
                     Layout.fillWidth: true
-                    spacing: 2
-                    RowLayout {
-                        Layout.fillWidth: true
-                        PlasmaComponents.Label {
-                            Layout.fillWidth: true
-                            text: modelData.app
-                            elide: Text.ElideRight
-                            textFormat: Text.PlainText
-                        }
-                        PlasmaComponents.Label { text: root.duration(root.topSeconds(modelData)) }
+                    spacing: Kirigami.Units.largeSpacing
+                    PlasmaComponents.Label {
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 6
+                        text: modelData.app
+                        elide: Text.ElideRight
+                        textFormat: Text.PlainText
                     }
                     Rectangle {
-                        Layout.preferredHeight: 3
-                        Layout.preferredWidth: parent.width * root.topSeconds(modelData)
-                            / Math.max(1, root.topSeconds(root.status.top[0] || modelData))
-                        radius: 2
-                        color: Kirigami.Theme.highlightColor
+                        id: track
+                        Layout.fillWidth: true
+                        implicitHeight: 8
+                        radius: 4
+                        color: Qt.alpha(Kirigami.Theme.textColor, 0.1)
+                        Rectangle {
+                            height: parent.height
+                            width: Math.max(height, track.width * root.topSeconds(modelData)
+                                            / Math.max(1, root.topSeconds(root.status.top[0] || modelData)))
+                            radius: 4
+                            color: Kirigami.Theme.highlightColor
+                        }
+                    }
+                    PlasmaComponents.Label {
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 3.5
+                        text: root.duration(root.topSeconds(modelData))
+                        horizontalAlignment: Text.AlignRight
+                        font.features: { "tnum": 1 }
                     }
                 }
             }
@@ -168,7 +165,7 @@ PlasmoidItem {
             PlasmaComponents.Label {
                 visible: root.running && root.status.top.length === 0
                 text: "No records"
-                opacity: 0.6
+                opacity: 0.7
             }
 
             Item { Layout.fillHeight: true }
