@@ -5,13 +5,17 @@ computer only. It is delivered as one AppImage.
 
 ## Use
 
-Run `activity-log.appimage`. The window has three tabs.
+Run `activity-log.appimage`. A side bar names the pages and holds the recording
+state with Pause.
 
-| Tab | Contents |
+| Page | Contents |
 |---|---|
-| Now | Focused window, other open windows, Pause |
-| History | Today, Yesterday, Last 7 days, months and days, with search, totals, timeline, export and delete |
-| Settings | Start with PC, Desktop widget, theme, text size, recording hours, day start, idle limit, auto-delete, reminders, excluded titles, data location |
+| Today | Focused time, idle time, longest stretch, apps used, focused window, the day as a colored strip, apps, other open windows |
+| History | Today, Yesterday, 7 days, Month and **All periods**; a chart; apps and timeline; search, export and delete |
+| Settings | General, Recording hours, Reminders, Records, Privacy, with links that scroll to each |
+
+In the chart of several days, a column opens its day. Point at the day strip to
+see the app and its times.
 
 In History, expand an app to see the time of each title. To delete one entry,
 point at it in the timeline and choose the delete button, or right-click it.
@@ -28,6 +32,9 @@ Both fields for Excluded titles and Reminders offer apps and titles from the las
 30 days, and show what a word matches before it is added. Each excluded entry
 shows **In use now** while an open window matches it, and otherwise when it last
 did. A right-click on a History entry can exclude its app or title.
+
+**Private windows** is a switch in Settings, on by default. While it is on,
+windows with "Private Browsing" in their title are recorded by app name only.
 
 The recorder keeps running after the window is closed.
 
@@ -48,8 +55,8 @@ delete the AppImage. Records and settings stay.
 | Input | `No` for idle time: no mouse or keyboard input for the idle limit (5 minutes by default) |
 
 A day starts at 04:00 by default. Settings are in
-`~/.config/activity-log/settings.json`, and theme and text size in `window.json`
-beside it.
+`~/.config/activity-log/settings.json`. Beside it, `window.json` holds theme and
+text size, and `colors.json` the chart color of each app.
 
 ## Privacy
 
@@ -77,6 +84,8 @@ beside it.
 | Window reporter | `kwin/windows.js` | Runs in KWin and sends the window list on each change |
 | Recorder | `recorder.py`, `engine.py`, `store.py` | The only writer of records |
 | Window | `app.py`, `appearance.py`, `qml/` | Reads records and sends requests to the recorder |
+| Page logic | `qml/logic/` | State and actions of the pages, apart from their layout |
+| Icons and colors | `appicons.py`, `appcolors.py` | Icon of each app name, and a lasting chart color |
 | Reminders | `reminders.py` | Decides which limits are passed. The recorder sends them with `notify-send` |
 | Choices | `suggestions.py` | Apps and titles offered for exclusions and reminders |
 | Widget | `widget/` | Reads the recorder's status file |
@@ -86,6 +95,8 @@ beside it.
 
 ```sh
 ./build.sh                                              # build/activity-log.appimage
+./build.sh --preview A                                  # a copy that only opens the window
+./tests/run-all.sh                                      # build and every test, about 40 minutes
 python3 -m unittest discover -s tests -t tests          # unit tests
 python3 tests/e2e/session.py tests/e2e/record.py        # recording
 python3 tests/e2e/session.py tests/e2e/apps.py --no-lockscreen
@@ -93,7 +104,12 @@ python3 tests/e2e/session.py tests/e2e/ui.py            # AL_THEME=dark for dark
 python3 tests/e2e/session.py tests/e2e/widget.py --outputs 3
 python3 tests/e2e/session.py tests/e2e/system.py --xwayland
 python3 tests/e2e/session.py tests/e2e/scripts.py
+python3 tests/e2e/session.py tests/e2e/layout.py --width 3440 --height 1920 --timeout 1800
 ```
+
+`layout.py` measures every screen at four window sizes, three text sizes and
+both themes. `preview.py` checks a preview beside an installed version, and
+`gallery.py` and `gallery_widget.py` take the pictures for `packaging/gallery.py`.
 
 The end-to-end tests use the built AppImage inside a hidden KDE desktop with its
 own home folder, session bus and system bus.
