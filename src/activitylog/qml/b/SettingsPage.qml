@@ -3,7 +3,7 @@ import QtQuick.Layouts
 import QtQuick.Templates as T
 import "kit"
 
-// Settings as cards, with buttons that scroll to each.
+// Settings as cards.
 Item {
     id: page
 
@@ -13,18 +13,6 @@ Item {
     readonly property var values: logic.values
     readonly property int column: Math.min(width - Theme.pad * 3, unit * 44)
     readonly property bool narrow: column < unit * 33
-    readonly property var sections: [
-        { key: "general", text: "General" }, { key: "recording", text: "Recording" },
-        { key: "reminders", text: "Reminders" }, { key: "records", text: "Records" },
-        { key: "privacy", text: "Privacy" }
-    ]
-
-    function scrollTo(key) {
-        var target = { general: generalSection, recording: recordingSection, reminders: reminderSection,
-                       records: recordsSection, privacy: privacySection }[key];
-        var top = target.mapToItem(body, 0, 0).y;
-        flick.contentY = Math.max(0, Math.min(top, flick.contentHeight - flick.height));
-    }
 
     ColumnLayout {
         anchors.fill: parent
@@ -43,19 +31,6 @@ Item {
                 text: "Settings"
                 font.pointSize: Theme.size * 1.6
                 font.bold: true
-            }
-            Flow {
-                Layout.fillWidth: true
-                spacing: Math.round(page.unit * 0.3)
-                Repeater {
-                    model: page.sections
-                    delegate: KButton {
-                        required property var modelData
-                        objectName: "section_" + modelData.key
-                        text: modelData.text
-                        onClicked: page.scrollTo(modelData.key)
-                    }
-                }
             }
             Rectangle {
                 Layout.fillWidth: true
@@ -96,15 +71,16 @@ Item {
 
                 Section {
                     id: generalSection
+                    key: "general"
                     title: "General"
 
                     SettingRow {
-                        title: "Start with PC"
-                        note: backend.preview !== "" ? "Not available in a preview" : "Record from sign-in"
+                        title: page.logic.words.launch
+                        note: backend.preview !== "" ? page.logic.words.previewNote : page.logic.words.launchNote
                         KSwitch {
                             objectName: "startWithPcSwitch"
                             enabled: backend.preview === ""
-                            Accessible.name: "Start with PC"
+                            Accessible.name: page.logic.words.launch
                             checked: page.logic.startWithPc
                             onToggled: {
                                 page.logic.setStartWithPc(checked);
@@ -114,12 +90,12 @@ Item {
                     }
                     Divider {}
                     SettingRow {
-                        title: "Desktop widget"
-                        note: backend.preview !== "" ? "Not available in a preview" : "Top right of the rightmost screen"
+                        title: page.logic.words.widget
+                        note: backend.preview !== "" ? page.logic.words.previewNote : page.logic.words.widgetNote
                         KSwitch {
                             objectName: "widgetSwitch"
                             enabled: backend.preview === ""
-                            Accessible.name: "Desktop widget"
+                            Accessible.name: page.logic.words.widget
                             checked: page.logic.widget
                             onToggled: {
                                 page.logic.setWidget(checked);
@@ -142,8 +118,9 @@ Item {
                             }
                         }
                     }
-                    Divider {}
+                    Divider { visible: appearance.layoutChoice }
                     SettingRow {
+                        visible: appearance.layoutChoice
                         title: "Layout"
                         note: "The window starts again"
                         narrow: page.narrow
@@ -177,6 +154,7 @@ Item {
 
                 Section {
                     id: recordingSection
+                    key: "recording"
                     title: "Recording hours"
 
                     Repeater {
@@ -244,8 +222,8 @@ Item {
                     }
                     Divider {}
                     SettingRow {
-                        title: "Day starts at"
-                        note: "Time after midnight counts toward the day before"
+                        title: page.logic.words.dayStart
+                        note: page.logic.words.dayStartNote
                         narrow: page.narrow
                         KField {
                             objectName: "dayStartField"
@@ -258,8 +236,8 @@ Item {
                     }
                     Divider {}
                     SettingRow {
-                        title: "Idle after"
-                        note: "Time without mouse or keyboard input"
+                        title: page.logic.words.idle
+                        note: page.logic.words.idleNote
                         narrow: page.narrow
                         KSelect {
                             objectName: "idleCombo"
@@ -279,11 +257,12 @@ Item {
 
                 Section {
                     id: reminderSection
+                    key: "reminders"
                     title: "Reminders"
 
                     KText {
                         Layout.fillWidth: true
-                        text: "One notification a day when an app or title has been in front for the set time. Idle time is included."
+                        text: page.logic.words.reminders
                         color: Theme.muted
                         wrapMode: Text.Wrap
                     }
@@ -331,7 +310,7 @@ Item {
                             key: "reminderMatch"
                             Layout.fillWidth: true
                             Layout.columnSpan: page.narrow ? 2 : 1
-                            placeholder: "App name or title word"
+                            placeholder: "App or title word"
                             hint: page.logic.reminderMatch
                             onTextChanged: page.logic.reminderInput = text
                             onAccepted: reminderAdd.clicked()
@@ -377,10 +356,12 @@ Item {
 
                 Section {
                     id: recordsSection
-                    title: "Records"
+                    key: "records"
+                    title: page.logic.words.data
 
                     SettingRow {
-                        title: "Auto-delete"
+                        title: page.logic.words.deleteOld
+                        note: page.logic.words.deleteOldNote
                         narrow: page.narrow
                         KSelect {
                             objectName: "autoDeleteCombo"
@@ -397,7 +378,16 @@ Item {
                         }
                     }
                     Divider {}
-                    KText { text: "Data location" }
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        spacing: 0
+                        KText { text: page.logic.words.location }
+                        KText {
+                            text: page.logic.words.locationNote
+                            color: Theme.muted
+                            font.pointSize: Theme.size * 0.9
+                        }
+                    }
                     GridLayout {
                         Layout.fillWidth: true
                         columns: page.narrow ? 1 : 2
@@ -421,6 +411,7 @@ Item {
 
                 Section {
                     id: privacySection
+                    key: "privacy"
                     title: "Privacy"
 
                     RowLayout {
@@ -431,12 +422,12 @@ Item {
                             spacing: 0
                             KText {
                                 Layout.fillWidth: true
-                                text: "Private windows (Firefox, Zen)"
+                                text: page.logic.words.privateWindows
                                 wrapMode: Text.Wrap
                             }
                             KText {
                                 Layout.fillWidth: true
-                                text: page.logic.privateWindows ? "Recorded by app name only" : "Titles of private windows are saved"
+                                text: page.logic.privateWindows ? page.logic.words.privateOn : page.logic.words.privateOff
                                 color: Theme.muted
                                 font.pointSize: Theme.size * 0.9
                                 wrapMode: Text.Wrap
@@ -472,10 +463,10 @@ Item {
                         }
                     }
                     Divider {}
-                    KText { text: "Excluded titles" }
+                    KText { text: page.logic.words.excluded }
                     KText {
                         Layout.fillWidth: true
-                        text: "Windows whose title or app name contains an entry are recorded by app name only."
+                        text: page.logic.words.excludedNote
                         color: Theme.muted
                         font.pointSize: Theme.size * 0.9
                         wrapMode: Text.Wrap
@@ -580,7 +571,7 @@ Item {
     KDialog {
         id: autoDeleteDialog
         objectName: "autoDeleteDialog"
-        title: "Auto-delete"
+        title: page.logic.words.deleteOld
         confirmText: "Turn on"
         confirmName: "confirmAutoDeleteButton"
         KText {

@@ -7,6 +7,7 @@ Rectangle {
     default property alias content: column.data
     property string title: ""
     property string detail: ""
+    property string detailName: ""
     property int padding: Theme.pad
     property alias spacing: column.spacing
 
@@ -34,6 +35,7 @@ Rectangle {
                 elide: Text.ElideRight
             }
             KText {
+                objectName: card.detailName
                 visible: text !== ""
                 text: card.detail
                 color: Theme.muted

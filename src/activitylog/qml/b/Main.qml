@@ -41,7 +41,21 @@ ApplicationWindow {
         }
     }
 
-    Component.onCompleted: show("now")
+    function showPeriod(key, label) {
+        if (page === "history") {
+            historyLogic.select(key, label);
+        } else {
+            historyLogic.periodKey = key;
+            historyLogic.periodLabel = label;
+            historyLogic.message = "";
+            show("history");
+        }
+    }
+
+    Component.onCompleted: {
+        historyLogic.showPeriods();
+        show("now");
+    }
 
     Timer {
         interval: 1000
@@ -69,7 +83,9 @@ ApplicationWindow {
             compact: window.compact
             page: window.page
             logic: nowLogic
+            history: historyLogic
             onChosen: function (name) { window.show(name); }
+            onPeriodChosen: function (key, label) { window.showPeriod(key, label); }
         }
 
         StackLayout {
@@ -78,7 +94,7 @@ ApplicationWindow {
             currentIndex: ["now", "history", "settings"].indexOf(window.page)
 
             TodayPage { logic: nowLogic }
-            HistoryPage { logic: historyLogic }
+            HistoryPage { logic: historyLogic; compact: window.compact }
             SettingsPage { logic: settingsLogic }
         }
     }

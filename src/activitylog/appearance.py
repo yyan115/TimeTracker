@@ -1,6 +1,7 @@
 """Theme and text size of the window. The desktop widget follows the desktop."""
 import configparser
 import json
+import os
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, Property, Qt, Signal, Slot
@@ -12,6 +13,9 @@ THEMES = ("system", "light", "dark")
 # The window comes in three layouts. A is the KDE style, B a dashboard, C a compact column.
 DESIGNS = ("a", "b", "c")
 DEFAULT_DESIGN = "b"
+# Settings does not offer the choice. ACTIVITY_LOG_LAYOUTS=1 shows it, and the
+# command `layout a|b|c` always works.
+OFFER_LAYOUTS = os.environ.get("ACTIVITY_LOG_LAYOUTS") == "1"
 SCHEMES = {name: Path(f"/usr/share/color-schemes/Breeze{name.title()}.colors") for name in ("light", "dark")}
 ZOOM_LEVELS = (0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0)
 WHEEL_STEP = 120  # One notch of a mouse wheel, in eighths of a degree.
@@ -146,6 +150,11 @@ class Appearance(QObject):
     @Property(str, notify=changed)
     def design(self):
         return self._design
+
+    @Property(bool, constant=True)
+    def layoutChoice(self):
+        """Whether Settings offers the choice of layout."""
+        return OFFER_LAYOUTS
 
     @Property(bool, notify=changed)
     def dark(self):

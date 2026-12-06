@@ -8,7 +8,9 @@ ColumnLayout {
 
     default property alias items: card.content
     property string title: ""
+    property string key: ""
 
+    objectName: "section_" + key
     Layout.fillWidth: true
     spacing: Theme.gap
 

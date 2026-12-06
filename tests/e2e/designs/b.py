@@ -15,8 +15,7 @@ SCROLL_BARS = (("totalsBar", {"cellFocused", "cellIdle", "cellBackground"}),
 
 SETTINGS_SECTIONS = ("general", "recording", "reminders", "records", "privacy")
 # Buttons that select a period directly, with the heading each gives.
-PERIOD_BUTTONS = (("quick_today", "Today"), ("quick_yesterday", "Yesterday"), ("quick_week", "Last 7 days"),
-                  ("quick_month", "This month"))
+PERIOD_BUTTONS = ()
 # Shown at every size on the first page.
 TEXT_PROBE = "focusedApp"
 
@@ -39,15 +38,15 @@ def pages_reachable():
 
 def open_page(name):
     """`name` is "now", "history" or "settings"."""
-    if find("periodList") is not None:
+    if find("periodPopupList") is not None:
         press(Qt.Key.Key_Escape)
         pump(0.3)
     click({"now": "tabNow", "history": "tabHistory", "settings": "tabSettings"}[name])
 
 
 def show_periods():
-    """Makes the list of periods visible."""
-    if find("period_today") is None:
+    """Makes the list of periods visible: in the side bar, or from the button of a narrow window."""
+    if find("period_today") is None and find("periodMore") is not None:
         click("periodMore")
 
 
@@ -77,7 +76,7 @@ def expand_app(name):
 
 
 def show_section(section):
-    click("section_" + section)
+    scroll_into_view("section_" + section)
 
 
 def reveal(name):
@@ -121,7 +120,8 @@ def _dialog():
 def _periods():
     open_page("history")
     select_period("week")
-    click("periodMore")
+    if find("periodMore") is not None:
+        click("periodMore")
 
 
 def extra_views():
@@ -135,7 +135,7 @@ def close_extras():
         click("cancelDeleteButton")
     if find("excludedFieldList") is not None:
         click("excludedFieldOpen")
-    if find("periodList") is not None:
+    if find("periodPopupList") is not None:
         press(Qt.Key.Key_Escape)
         pump(0.3)
 
@@ -153,19 +153,17 @@ def _in_view(name):
 
 def extra_checks(check, backend):
     """Checks of what only this layout has."""
-    open_page("history")
-    for button, heading in PERIOD_BUTTONS:
-        click(button)
-        check(f"d the {heading} button selects that period", label("periodHeading") == heading, label("periodHeading"))
-    show_periods()
-    press(Qt.Key.Key_Escape)
+    window = uikit.window
+    open_page("now")
+    click("period_yesterday")
     pump(0.5)
-    check("d Escape closes the list of periods", find("periodList") is None)
-    show_periods()
+    check("d a period in the side bar opens History from another page",
+          window.property("page") == "history" and label("periodHeading") == "Yesterday", label("periodHeading"))
+    check("d the side bar keeps the list of periods on every page",
+          all(find("period_" + key) is not None for key in ("today", "yesterday", "week")))
     click("period_week")
     pump(0.5)
-    check("d choosing from the list of periods closes it",
-          label("periodHeading") == "Last 7 days" and find("periodList") is None, label("periodHeading"))
+    check("d choosing Last 7 days in the side bar shows it", label("periodHeading") == "Last 7 days")
     columns = sorted((i for i in uikit.items() if i.objectName() == "chartDay" and i.isVisible()), key=lambda i: i.x())
     check("d the chart has a column for each of the 7 days", len(columns) == 7, str(len(columns)))
     filled = [c for c in columns if _value(c, "modelData")["total"] > 0]
@@ -178,12 +176,26 @@ def extra_checks(check, backend):
     segment = _value(strip, "picture")["segments"][0]
     shown = _value(strip, "picture")
     x = (segment["at"] + segment["seconds"] / 2 - shown["from"]) / (shown["to"] - shown["from"]) * strip.width()
-    QTest.mouseMove(uikit.window, strip.mapToScene(QPointF(x, strip.property("barHeight") / 2)).toPoint())
+    QTest.mouseMove(window, strip.mapToScene(QPointF(x, strip.property("barHeight") / 2)).toPoint())
     pump(0.8)
     check("d the day strip names the app under the pointer", strip.property("hoverText") == segment["text"],
           f"{strip.property('hoverText')!r}, wanted {segment['text']!r}")
-    open_page("settings")
-    for section, control in (("privacy", "privateSwitch"), ("recording", "dayMode_0"), ("general", "startWithPcSwitch")):
-        show_section(section)
-        pump(0.5)
-        check(f"d the {section} link scrolls to its settings", _in_view(control))
+    width = window.property("width")
+    window.setProperty("width", 720)
+    pump(1)
+    check("d a narrow window has a button for the periods in place of the list",
+          find("periodMore") is not None and find("period_today") is None)
+    click("periodMore")
+    pump(0.5)
+    check("d the button lists the periods", find("period_yesterday") is not None)
+    press(Qt.Key.Key_Escape)
+    pump(0.5)
+    check("d Escape closes that list", find("periodPopupList") is None)
+    click("periodMore")
+    pump(0.5)
+    click("period_week")
+    pump(0.5)
+    check("d choosing from that list closes it and shows the period",
+          find("periodPopupList") is None and label("periodHeading") == "Last 7 days", label("periodHeading"))
+    window.setProperty("width", width)
+    pump(1)

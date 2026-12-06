@@ -8,9 +8,11 @@ Rectangle {
     id: rail
 
     required property var logic
+    required property var history
     property bool compact: false
     property string page: "now"
     signal chosen(string name)
+    signal periodChosen(string key, string label)
 
     color: Theme.surface
 
@@ -29,8 +31,7 @@ Rectangle {
         Repeater {
             model: [
                 { name: "now", tab: "tabNow", text: "Today", glyph: "view-calendar-day" },
-                { name: "history", tab: "tabHistory", text: "History", glyph: "view-history" },
-                { name: "settings", tab: "tabSettings", text: "Settings", glyph: "configure" }
+                { name: "history", tab: "tabHistory", text: "History", glyph: "view-history" }
             ]
             delegate: T.Button {
                 id: entry
@@ -74,8 +75,80 @@ Rectangle {
             }
         }
 
-        Item { Layout.fillHeight: true }
-
+        ListView {
+            id: periodList
+            objectName: "periodList"
+            visible: !rail.compact
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            spacing: 2
+            boundsBehavior: Flickable.StopAtBounds
+            model: rail.history.periods
+            T.ScrollBar.vertical: KScrollBar { id: periodBar }
+            delegate: PeriodItem {
+                required property string key
+                required label
+                required level
+                required expandable
+                required expanded
+                objectName: "period_" + key
+                width: periodList.width - (periodList.contentHeight > periodList.height ? periodBar.width : 0)
+                selected: rail.page === "history" && rail.history.periodKey === key
+                expandName: "expand_" + key
+                onClicked: rail.periodChosen(key, label)
+                onExpandRequested: rail.history.toggle(key)
+            }
+        }
+        Item {
+            visible: rail.compact
+            Layout.fillHeight: true
+        }
+        Repeater {
+            model: [
+                { name: "settings", tab: "tabSettings", text: "Settings", glyph: "configure" }
+            ]
+            delegate: T.Button {
+                id: entry
+                required property var modelData
+                readonly property bool selected: rail.page === modelData.name
+                objectName: modelData.tab
+                Layout.fillWidth: true
+                implicitHeight: Math.round(Theme.unit * 2.2)
+                hoverEnabled: true
+                Accessible.name: modelData.text
+                onClicked: rail.chosen(modelData.name)
+                background: Rectangle {
+                    radius: Theme.smallRadius
+                    color: entry.selected ? Theme.accentSoft : entry.hovered ? Theme.hover : "transparent"
+                    border.width: entry.visualFocus ? 2 : 0
+                    border.color: Theme.accent
+                }
+                contentItem: Item {
+                    Row {
+                        x: rail.compact ? (parent.width - width) / 2 : Math.round(Theme.unit * 0.6)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Math.round(Theme.unit * 0.65)
+                        KIcon {
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: entry.modelData.glyph
+                            color: entry.selected ? Theme.accent : Theme.muted
+                        }
+                        KText {
+                            visible: !rail.compact
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: entry.modelData.text
+                            color: entry.selected ? Theme.accent : Theme.text
+                            font.bold: entry.selected
+                        }
+                    }
+                }
+                KToolTip {
+                    text: entry.modelData.text
+                    visible: rail.compact && entry.hovered
+                }
+            }
+        }
         // Recorder
         Rectangle {
             Layout.fillWidth: true
@@ -92,21 +165,21 @@ Rectangle {
                 spacing: Math.round(Theme.unit * 0.4)
 
                 RowLayout {
-                    Layout.fillWidth: true
                     Layout.alignment: Qt.AlignHCenter
+                    Layout.maximumWidth: recorder.width
                     spacing: Math.round(Theme.unit * 0.45)
                     StateDot {
-                        Layout.alignment: rail.compact ? Qt.AlignHCenter : Qt.AlignTop
-                        Layout.topMargin: rail.compact ? 0 : Math.round((Theme.unit - height) / 2)
+                        Layout.alignment: Qt.AlignVCenter
                         kind: rail.logic.stateKind
                     }
                     KText {
                         objectName: "stateLabel"
                         visible: !rail.compact
-                        Layout.fillWidth: true
+                        Layout.maximumWidth: recorder.width - Math.round(Theme.unit * 1.2)
                         text: rail.logic.stateLabel
                         font.bold: true
                         wrapMode: Text.Wrap
+                        horizontalAlignment: Text.AlignHCenter
                     }
                 }
                 KText {
@@ -117,6 +190,7 @@ Rectangle {
                     color: Theme.muted
                     font.pointSize: Theme.size * 0.9
                     wrapMode: Text.Wrap
+                    horizontalAlignment: Text.AlignHCenter
                 }
                 KButton {
                     objectName: "startButton"

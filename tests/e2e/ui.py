@@ -12,6 +12,9 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 THEME = os.environ.get("AL_THEME", "light")
+# The window does not offer the choice of layout unless asked to. AL_LAYOUTS=1 asks.
+if os.environ.get("AL_LAYOUTS") == "1":
+    os.environ["ACTIVITY_LOG_LAYOUTS"] = "1"
 config_home = Path(os.environ["XDG_CONFIG_HOME"])
 config_home.mkdir(parents=True, exist_ok=True)
 scheme = "BreezeDark" if THEME == "dark" else "BreezeLight"
@@ -516,12 +519,22 @@ check("l the window shows the layout that was saved", current == os.environ.get(
 restarts = []
 appearance.restartRequested.connect(lambda: restarts.append(appearance.property("design")))
 other = next(key for key in KEYS if key != current)
-design.reveal("designCombo")
-choose("designCombo", KEYS.index(other))
+design.reveal("themeCombo")
+offered = os.environ.get("AL_LAYOUTS") == "1"
+check("l the choice of layout is " + ("offered when asked for" if offered else "not offered in Settings"),
+      (find("designCombo") is not None) == offered)
+if offered:
+    design.reveal("designCombo")
+    choose("designCombo", KEYS.index(other))
+else:
+    appearance.setDesign(other)
 check("l choosing a layout saves it and asks for a restart",
       saved_window()["design"] == other and restarts == [other], f"{saved_window()} {restarts}")
 check("l the choice keeps the theme and the text size", saved_window()["theme"] == "system" and saved_window()["zoom"] == 1.0)
-choose("designCombo", KEYS.index(current))
+if offered:
+    choose("designCombo", KEYS.index(current))
+else:
+    appearance.setDesign(current)
 check("l choosing the first layout again restores it", saved_window()["design"] == current and restarts == [other, current])
 design.reveal("themeCombo")
 

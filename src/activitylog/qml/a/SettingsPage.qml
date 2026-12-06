@@ -73,7 +73,7 @@ ColumnLayout {
 
                 Switch {
                     objectName: "startWithPcSwitch"
-                    Kirigami.FormData.label: "Start with PC:"
+                    Kirigami.FormData.label: page.logic.words.launch + ":"
                     enabled: backend.preview === ""
                     checked: page.logic.startWithPc
                     onToggled: {
@@ -83,7 +83,7 @@ ColumnLayout {
                 }
                 Switch {
                     objectName: "widgetSwitch"
-                    Kirigami.FormData.label: "Desktop widget:"
+                    Kirigami.FormData.label: page.logic.words.widget + ":"
                     enabled: backend.preview === ""
                     checked: page.logic.widget
                     onToggled: {
@@ -114,6 +114,7 @@ ColumnLayout {
                 }
                 ComboBox {
                     objectName: "designCombo"
+                    visible: appearance.layoutChoice
                     Kirigami.FormData.label: "Layout:"
                     Layout.preferredWidth: page.unit * 12
                     model: page.logic.designLabels
@@ -143,11 +144,11 @@ ColumnLayout {
 
                 Kirigami.Separator {
                     Kirigami.FormData.isSection: true
-                    Kirigami.FormData.label: "Records"
+                    Kirigami.FormData.label: page.logic.words.data
                 }
                 ComboBox {
                     objectName: "autoDeleteCombo"
-                    Kirigami.FormData.label: "Auto-delete:"
+                    Kirigami.FormData.label: page.logic.words.deleteOld + ":"
                     Layout.preferredWidth: page.unit * 12
                     model: page.logic.deleteLabels
                     currentIndex: page.values ? page.logic.deleteChoices.indexOf(page.values.autoDeleteDays) : 0
@@ -163,7 +164,7 @@ ColumnLayout {
                     objectName: "dataPathField"
                     property bool elidable: true
                     horizontalAlignment: Text.AlignLeft
-                    Kirigami.FormData.label: "Data location:"
+                    Kirigami.FormData.label: page.logic.words.location + ":"
                     Layout.preferredWidth: page.unit * 20
                     readOnly: true
                     text: backend.dataPath
@@ -265,7 +266,7 @@ ColumnLayout {
                 }
                 Label {
                     Layout.maximumWidth: page.unit * 20
-                    text: "Time without mouse or keyboard input"
+                    text: page.logic.words.idleNote
                     wrapMode: Text.Wrap
                     opacity: 0.75
                 }
@@ -276,7 +277,7 @@ ColumnLayout {
         Tab {
             Label {
                 Layout.fillWidth: true
-                text: "One notification a day when an app or title has been in front for the set time. Idle time is included."
+                text: page.logic.words.reminders
                 wrapMode: Text.Wrap
                 opacity: 0.75
             }
@@ -337,7 +338,7 @@ ColumnLayout {
                     key: "reminderMatch"
                     Layout.fillWidth: true
                     Layout.columnSpan: page.narrow ? 2 : 1
-                    placeholder: "App name or title word"
+                    placeholder: "App or title word"
                     hint: page.logic.reminderMatch
                     onTextChanged: page.logic.reminderInput = text
                     onAccepted: reminderAdd.clicked()
@@ -392,14 +393,14 @@ ColumnLayout {
                         spacing: 0
                         Label {
                             Layout.fillWidth: true
-                            text: "Private windows (Firefox, Zen)"
+                            text: page.logic.words.privateWindows
                             font.bold: true
                             wrapMode: Text.Wrap
                         }
                         Label {
                             Layout.fillWidth: true
-                            text: page.logic.privateWindows ? "Recorded by app name only"
-                                                            : "Titles of private windows are saved"
+                            text: page.logic.privateWindows ? page.logic.words.privateOn
+                                                            : page.logic.words.privateOff
                             wrapMode: Text.Wrap
                             opacity: 0.75
                         }
@@ -438,11 +439,11 @@ ColumnLayout {
             Kirigami.Heading {
                 Layout.topMargin: page.gap
                 level: 4
-                text: "Excluded titles"
+                text: page.logic.words.excluded
             }
             Label {
                 Layout.fillWidth: true
-                text: "Windows whose title or app name contains an entry are recorded by app name only."
+                text: page.logic.words.excludedNote
                 wrapMode: Text.Wrap
                 opacity: 0.75
             }
@@ -580,7 +581,7 @@ ColumnLayout {
     Dialog {
         id: autoDeleteDialog
         objectName: "autoDeleteDialog"
-        title: "Auto-delete"
+        title: page.logic.words.deleteOld
         modal: true
         parent: Overlay.overlay
         anchors.centerIn: parent

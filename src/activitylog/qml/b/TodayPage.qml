@@ -59,36 +59,6 @@ Flickable {
             }
         }
 
-        GridLayout {
-            Layout.fillWidth: true
-            columns: body.width >= page.unit * 36 ? 4 : 2
-            columnSpacing: Theme.pad
-            rowSpacing: Theme.pad
-            uniformCellWidths: true
-
-            StatTile {
-                label: "Focused"
-                valueName: "todayTotal"
-                value: page.today.total
-                note: "Time in front"
-            }
-            StatTile {
-                label: "Idle"
-                value: page.today.idle
-                note: "Without input"
-            }
-            StatTile {
-                label: "Longest stretch"
-                value: page.today.picture.longest ? page.today.picture.longest.text : "0s"
-                note: page.today.picture.longest ? page.today.picture.longest.app : "None yet"
-            }
-            StatTile {
-                label: "Apps used"
-                value: page.today.count
-                note: page.today.apps.length > 0 ? "Most: " + page.today.apps[0].app : "None yet"
-            }
-        }
-
         KCard {
             Layout.fillWidth: true
             title: "Focused window"
@@ -136,7 +106,8 @@ Flickable {
         KCard {
             Layout.fillWidth: true
             title: "Day"
-            detail: page.today.picture.segments.length > 0 ? "Idle shown faded" : ""
+            detail: page.today.totalSeconds > 0 ? page.today.total + " · Idle " + page.today.idle : ""
+            detailName: "todayTotal"
             spacing: Theme.gap
 
             DayStrip {
@@ -148,6 +119,13 @@ Flickable {
                 Layout.fillWidth: true
                 visible: page.today.picture.segments.length > 0
                 entries: page.today.legend
+            }
+            KText {
+                Layout.fillWidth: true
+                visible: page.today.picture.segments.some(function (s) { return !s.input; })
+                text: "Time without input is faded."
+                color: Theme.muted
+                font.pointSize: Theme.size * 0.9
             }
             KText {
                 visible: page.today.picture.segments.length === 0

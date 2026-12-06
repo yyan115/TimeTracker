@@ -40,7 +40,31 @@ QtObject {
     readonly property var designKeys: ["a", "b", "c"]
     readonly property var designLabels: ["KDE style", "Dashboard", "Compact"]
     readonly property var zoomLabels: appearance.zoomLevels.map(function (level) { return Math.round(level * 100) + "%"; })
-    readonly property string zoomHint: "Ctrl + scroll, Ctrl + plus, Ctrl + minus, Ctrl + 0"
+    readonly property string zoomHint: "Shortcuts: Ctrl + scroll, Ctrl + plus, Ctrl + minus, Ctrl + 0"
+
+    // The words of Settings. Names are short phrases. Notes say what a setting does.
+    readonly property var words: ({
+        launch: "Launch at login",
+        launchNote: "Starts the recorder when you sign in",
+        widget: "Desktop widget",
+        widgetNote: "Shows the recording status at the top right of the rightmost screen",
+        previewNote: "Not available in a preview",
+        dayStart: "Day starts at",
+        dayStartNote: "Records made before this time belong to the previous day",
+        idle: "Idle after",
+        idleNote: "Time without mouse or keyboard input",
+        reminders: "A notification appears when an app, or a window title with the word, has been in front for the set time. Each reminder appears once a day, and idle time counts.",
+        data: "Data",
+        deleteOld: "Delete old records",
+        deleteOldNote: "Removes records older than the chosen age",
+        location: "Storage location",
+        locationNote: "One CSV file for each day",
+        privateWindows: "Private windows (Firefox, Zen)",
+        privateOn: "Recorded by app name only",
+        privateOff: "Titles of private windows are saved",
+        excluded: "Excluded titles",
+        excludedNote: "A window with one of these words in its title or app name is recorded by app name only. For example, “bank” hides the title of every window that has “bank” in it."
+    })
 
     signal autoDeleteRequested()
 

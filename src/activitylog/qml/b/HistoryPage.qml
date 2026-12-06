@@ -10,6 +10,8 @@ Item {
     id: page
 
     required property var logic
+    // Whether the window is too narrow for the side bar's list of periods.
+    property bool compact: false
 
     readonly property int unit: Theme.unit
     readonly property var summary: logic.summary
@@ -20,8 +22,6 @@ Item {
     // The chart gives way to the lists when the window is low.
     readonly property bool chartShown: hasRecords && height >= unit * 30
     property int view: 0  // Apps or timeline, when only one fits.
-    // The current month follows the three fixed periods in the list.
-    readonly property string monthKey: logic.periods.count > 3 ? logic.periods.get(3).key : ""
 
     function askToDelete(chosen) {
         page.logic.entry = chosen;
@@ -121,30 +121,15 @@ Item {
             wrapMode: Text.Wrap
         }
 
-        // Periods
+        // The periods are in the side bar. In a narrow window a button lists them.
         RowLayout {
             Layout.fillWidth: true
             spacing: Theme.gap
-            KSegmented {
-                id: quick
-                readonly property var keys: ["today", "yesterday", "week", page.monthKey]
-                options: [
-                    { name: "quick_today", text: "Today" },
-                    { name: "quick_yesterday", text: "Yesterday" },
-                    { name: "quick_week", text: "7 days" },
-                    { name: "quick_month", text: "Month" }
-                ]
-                current: keys.indexOf(page.logic.periodKey)
-                onChosen: function (index) {
-                    page.logic.select(keys[index], ["Today", "Yesterday", "Last 7 days", "This month"][index]);
-                }
-            }
             KButton {
                 objectName: "periodMore"
-                text: "All periods"
+                visible: page.compact
+                text: page.logic.periodLabel
                 glyph: "view-calendar"
-                display: page.smallHeader ? T.AbstractButton.IconOnly : T.AbstractButton.TextBesideIcon
-                tip: page.smallHeader ? text : ""
                 onClicked: periodPopup.opened ? periodPopup.close() : periodPopup.open()
 
                 T.Popup {
@@ -163,54 +148,27 @@ Item {
                     }
                     contentItem: ListView {
                         id: periodList
-                        objectName: "periodList"
+                        objectName: "periodPopupList"
                         clip: true
+                        spacing: 2
                         boundsBehavior: Flickable.StopAtBounds
                         model: page.logic.periods
                         T.ScrollBar.vertical: KScrollBar { id: periodBar }
-                        delegate: T.ItemDelegate {
-                            id: period
+                        delegate: PeriodItem {
                             required property string key
-                            required property string label
-                            required property int level
-                            required property bool expandable
-                            required property bool expanded
+                            required label
+                            required level
+                            required expandable
+                            required expanded
                             objectName: "period_" + key
-                            text: label
-                            highlighted: page.logic.periodKey === key
                             width: periodList.width - periodBar.width
-                            height: Theme.control
-                            hoverEnabled: true
+                            selected: page.logic.periodKey === key
+                            expandName: "expand_" + key
                             onClicked: {
                                 periodPopup.close();
                                 page.logic.select(key, label);
                             }
-                            background: Rectangle {
-                                radius: Theme.smallRadius - 2
-                                color: period.highlighted ? Theme.accentSoft : period.hovered ? Theme.hover : "transparent"
-                                border.width: period.visualFocus ? 2 : 0
-                                border.color: Theme.accent
-                            }
-                            contentItem: RowLayout {
-                                spacing: 2
-                                KText {
-                                    Layout.fillWidth: true
-                                    Layout.leftMargin: Math.round(page.unit * (0.5 + period.level))
-                                    text: period.label
-                                    font.bold: period.highlighted
-                                }
-                                KButton {
-                                    objectName: "expand_" + period.key
-                                    visible: period.expandable
-                                    implicitHeight: Math.round(page.unit * 1.5)
-                                    implicitWidth: implicitHeight
-                                    variant: "ghost"
-                                    glyph: period.expanded ? "arrow-down" : "arrow-right"
-                                    display: T.AbstractButton.IconOnly
-                                    Accessible.name: period.expanded ? "Hide days" : "Show days"
-                                    onClicked: page.logic.toggle(period.key)
-                                }
-                            }
+                            onExpandRequested: page.logic.toggle(key)
                         }
                     }
                 }
@@ -222,7 +180,7 @@ Item {
                 text: page.logic.message
                 color: Theme.muted
                 wrapMode: Text.Wrap
-                horizontalAlignment: Text.AlignRight
+                horizontalAlignment: Text.AlignLeft
             }
         }
 

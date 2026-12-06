@@ -184,6 +184,14 @@ class LayoutTests(support.TemporaryHome):
         window.setDesign("a")
         self.assertEqual((asked, appearance.saved_design()), (["a"], "a"))
 
+    def test_settings_does_not_offer_the_choice_of_layout_unless_asked(self):
+        from activitylog import appearance
+        self.assertFalse(appearance.OFFER_LAYOUTS)
+        done = subprocess.run([sys.executable, "-P", "-c", "from activitylog import appearance; print(appearance.OFFER_LAYOUTS)"],
+                              capture_output=True, text=True,
+                              env={**os.environ, "ACTIVITY_LOG_LAYOUTS": "1", "PYTHONPATH": str(support.SOURCE)})
+        self.assertEqual(done.stdout.strip(), "True", done.stderr)
+
     def test_the_command_line_switch_changes_only_known_layouts(self):
         from activitylog import appearance
         done = subprocess.run([sys.executable, "-P", str(support.SOURCE / "main.py"), "layout", "x"],
