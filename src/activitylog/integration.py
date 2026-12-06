@@ -134,20 +134,18 @@ def widget_enabled():
 def widget_files():
     """The files of the widget package as they are installed, with their content.
 
-    Plasma keeps the compiled screen of a widget in memory under the name of its
-    file, and shows that copy again after the files are replaced. The screen file
-    is therefore named after its content, so that a changed widget is loaded again.
+    Plasma keeps the compiled form of a widget file in memory under its name, and
+    shows that copy again after the file is replaced. The widget is therefore
+    installed as a file named after its content, and the file `screen` holds that
+    name. The entry file `main.qml` never changes, so no old copy of it is kept.
     """
     source = PACKAGE / "widget"
     files = {path.relative_to(source).as_posix(): path.read_bytes()
              for path in sorted(source.rglob("*")) if path.is_file() and "__pycache__" not in path.parts}
-    screen = "contents/ui/main.qml"
-    content = files.pop(screen)
-    named = f"main-{hashlib.sha256(content).hexdigest()[:10]}.qml"
+    content = files.pop("contents/ui/screen.qml")
+    named = f"screen-{hashlib.sha256(content).hexdigest()[:10]}.qml"
     files[f"contents/ui/{named}"] = content
-    metadata = json.loads(files["metadata.json"])
-    metadata["X-Plasma-MainScript"] = f"ui/{named}"
-    files["metadata.json"] = (json.dumps(metadata, indent=4) + "\n").encode()
+    files["contents/ui/screen"] = named.encode()
     return files
 
 
