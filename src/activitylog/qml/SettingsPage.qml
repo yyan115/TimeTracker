@@ -1,518 +1,585 @@
 import QtQuick
-import QtQuick.Controls
 import QtQuick.Layouts
-import org.kde.kirigami as Kirigami
+import QtQuick.Templates as T
+import "kit"
 
-ScrollView {
+// Settings as cards, with buttons that scroll to each.
+Item {
     id: page
-    objectName: "settingsScroll"
 
-    property var values: null
-    property string error: ""
-    property bool startWithPc: false
-    property bool widget: false
-    property int pendingAutoDelete: 0
+    required property var logic
 
-    readonly property var dayNames: ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
-    readonly property var modeKeys: ["all", "hours", "off"]
-    readonly property var deleteChoices: [0, 7, 30, 90, 365]
-    readonly property var deleteLabels: ["Off", "After 7 days", "After 30 days", "After 90 days", "After 1 year"]
-    readonly property var idleChoices: [180, 300, 600, 900, 1800]
-    readonly property var idleLabels: ["3 minutes", "5 minutes", "10 minutes", "15 minutes", "30 minutes"]
-    readonly property var themeKeys: ["system", "light", "dark"]
-    readonly property int unit: appearance.unit
+    readonly property int unit: Theme.unit
+    readonly property var values: logic.values
+    readonly property int column: Math.min(width - Theme.pad * 3, unit * 44)
+    readonly property bool narrow: column < unit * 33
+    readonly property var sections: [
+        { key: "general", text: "General" }, { key: "recording", text: "Recording" },
+        { key: "reminders", text: "Reminders" }, { key: "records", text: "Records" },
+        { key: "privacy", text: "Privacy" }
+    ]
 
-    // What each excluded entry matches, in the order of the list.
-    property var matchState: []
-    property string excludedMatch: ""
-    property string reminderMatchText: ""
-
-    function refreshMatches() {
-        if (!values) {
-            return;
-        }
-        var next = backend.exclusionState(values.excluded);
-        if (JSON.stringify(next) !== JSON.stringify(matchState)) {
-            matchState = next;
-        }
-        excludedMatch = backend.matchText(excludedField.text);
-        reminderMatchText = backend.matchText(reminderMatch.text);
+    function scrollTo(key) {
+        var target = { general: generalSection, recording: recordingSection, reminders: reminderSection,
+                       records: recordsSection, privacy: privacySection }[key];
+        var top = target.mapToItem(body, 0, 0).y;
+        flick.contentY = Math.max(0, Math.min(top, flick.contentHeight - flick.height));
     }
-
-    Timer {
-        interval: 1000
-        repeat: true
-        running: page.visible && page.Window.visibility !== Window.Hidden
-        onTriggered: page.refreshMatches()
-    }
-
-    function reload() {
-        backend.loadSuggestions();
-        values = backend.settings();
-        startWithPc = backend.startWithPc();
-        widget = backend.widgetEnabled();
-        error = "";
-        refreshMatches();
-    }
-
-    // Applies a change to a copy of the settings and saves it.
-    function change(edit) {
-        var next = JSON.parse(JSON.stringify(values));
-        edit(next);
-        var result = backend.saveSettings(next);
-        values = backend.settings();
-        error = result.message;
-        refreshMatches();
-    }
-
-    function setTime(field, current, edit) {
-        var text = field.text.trim();
-        if (text === current) {
-            return;
-        }
-        if (!backend.isTime(text)) {
-            error = "Times use the 24-hour format HH:MM.";
-            field.text = Qt.binding(field.source);
-            return;
-        }
-        change(function (next) { edit(next, text); });
-    }
-
-    function addExcluded() {
-        var phrase = excludedField.text.trim();
-        if (phrase === "") {
-            return;
-        }
-        change(function (next) { next.excluded.push(phrase); });
-        excludedField.text = "";
-    }
-
-    function addReminder() {
-        var match = reminderMatch.text.trim();
-        if (match === "") {
-            return;
-        }
-        var minutes = reminderMinutes.value;
-        change(function (next) { next.reminders.push({ match: match, minutes: minutes }); });
-        reminderMatch.text = "";
-    }
-
-    function idleText(seconds) {
-        return seconds % 60 === 0 ? seconds / 60 + " minutes" : seconds + " seconds";
-    }
-
-    contentWidth: availableWidth
-    clip: true
 
     ColumnLayout {
-        width: page.availableWidth
-        spacing: Kirigami.Units.largeSpacing
-        visible: page.values !== null
+        anchors.fill: parent
+        spacing: 0
 
-        Label {
-            objectName: "settingsError"
-            Layout.fillWidth: true
-            visible: page.error !== ""
-            text: page.error
-            color: Kirigami.Theme.negativeTextColor
-            wrapMode: Text.Wrap
-        }
+        ColumnLayout {
+            // The same width and place as the cards below.
+            Layout.leftMargin: (page.width - page.column) / 2
+            Layout.preferredWidth: page.column
+            Layout.maximumWidth: page.column
+            Layout.topMargin: Theme.pad * 1.2
+            Layout.bottomMargin: Theme.gap
+            spacing: Theme.gap
 
-        Kirigami.Heading { level: 4; text: "General" }
-        Switch {
-            objectName: "startWithPcSwitch"
-            text: "Start with PC"
-            checked: page.startWithPc
-            onToggled: {
-                var result = backend.setStartWithPc(checked);
-                page.error = result.message;
-                page.startWithPc = backend.startWithPc();
-                checked = Qt.binding(function () { return page.startWithPc; });
+            KText {
+                text: "Settings"
+                font.pointSize: Theme.size * 1.6
+                font.bold: true
             }
-        }
-        Switch {
-            objectName: "widgetSwitch"
-            text: "Desktop widget"
-            checked: page.widget
-            onToggled: {
-                var result = backend.setWidget(checked);
-                page.error = result.message;
-                page.widget = backend.widgetEnabled();
-                checked = Qt.binding(function () { return page.widget; });
-            }
-        }
-
-        Kirigami.Separator { Layout.fillWidth: true }
-        Kirigami.Heading { level: 4; text: "Appearance" }
-        RowLayout {
-            Label { text: "Theme" }
-            ComboBox {
-                objectName: "themeCombo"
-                Layout.preferredWidth: page.unit * 9
-                model: ["System", "Light", "Dark"]
-                currentIndex: page.themeKeys.indexOf(appearance.theme)
-                onActivated: function (index) {
-                    appearance.setTheme(page.themeKeys[index]);
-                    currentIndex = Qt.binding(function () { return page.themeKeys.indexOf(appearance.theme); });
-                }
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Label { text: "Text size" }
-            ComboBox {
-                objectName: "zoomCombo"
-                Layout.preferredWidth: page.unit * 7
-                model: appearance.zoomLevels.map(function (level) { return Math.round(level * 100) + "%"; })
-                currentIndex: appearance.zoomLevels.indexOf(appearance.zoom)
-                onActivated: function (index) {
-                    appearance.setZoom(appearance.zoomLevels[index]);
-                    currentIndex = Qt.binding(function () { return appearance.zoomLevels.indexOf(appearance.zoom); });
-                }
-            }
-            Label {
+            Flow {
                 Layout.fillWidth: true
-                text: "Ctrl + scroll, Ctrl + plus, Ctrl + minus, Ctrl + 0"
-                wrapMode: Text.Wrap
-                opacity: 0.7
-            }
-        }
-
-        Kirigami.Separator { Layout.fillWidth: true }
-        Kirigami.Heading { level: 4; text: "Recording hours" }
-        GridLayout {
-            columns: 5
-            columnSpacing: Kirigami.Units.largeSpacing
-            Repeater {
-                model: 7 * 5
-                delegate: Loader {
-                    required property int index
-                    readonly property int day: Math.floor(index / 5)
-                    readonly property int column: index % 5
-                    sourceComponent: [dayLabel, modeBox, fromField, toLabel, toField][column]
-                    onLoaded: item.day = day
-                }
-            }
-        }
-
-        RowLayout {
-            Label { text: "Day starts at" }
-            TextField {
-                objectName: "dayStartField"
-                readonly property var source: function () { return page.values ? page.values.dayStart : ""; }
-                Layout.preferredWidth: page.unit * 5
-                text: source()
-                onEditingFinished: page.setTime(this, page.values.dayStart, function (next, value) { next.dayStart = value; })
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Label { text: "Idle after" }
-            ComboBox {
-                objectName: "idleCombo"
-                Layout.preferredWidth: page.unit * 9
-                model: page.idleLabels
-                currentIndex: page.values ? page.idleChoices.indexOf(page.values.idleSeconds) : 1
-                displayText: currentIndex < 0 && page.values ? page.idleText(page.values.idleSeconds) : currentText
-                onActivated: function (index) {
-                    page.change(function (next) { next.idleSeconds = page.idleChoices[index]; });
-                    currentIndex = Qt.binding(function () {
-                        return page.values ? page.idleChoices.indexOf(page.values.idleSeconds) : 1;
-                    });
-                }
-            }
-            Label {
-                Layout.fillWidth: true
-                text: "without mouse or keyboard input"
-                wrapMode: Text.Wrap
-                opacity: 0.7
-            }
-        }
-
-        Kirigami.Separator { Layout.fillWidth: true }
-        Kirigami.Heading { level: 4; text: "Records" }
-        RowLayout {
-            Label { text: "Auto-delete" }
-            ComboBox {
-                id: autoDelete
-                objectName: "autoDeleteCombo"
-                Layout.preferredWidth: page.unit * 10
-                model: page.deleteLabels
-                currentIndex: page.values ? page.deleteChoices.indexOf(page.values.autoDeleteDays) : 0
-                displayText: currentIndex < 0 && page.values ? "After " + page.values.autoDeleteDays + " days" : currentText
-                onActivated: function (index) {
-                    var days = page.deleteChoices[index];
-                    var current = page.values.autoDeleteDays;
-                    // A shorter limit deletes records at once, so it is confirmed.
-                    if (days > 0 && (current === 0 || days < current)) {
-                        page.pendingAutoDelete = days;
-                        autoDeleteDialog.open();
-                    } else {
-                        page.change(function (next) { next.autoDeleteDays = days; });
-                    }
-                    currentIndex = Qt.binding(function () {
-                        return page.values ? page.deleteChoices.indexOf(page.values.autoDeleteDays) : 0;
-                    });
-                }
-            }
-        }
-        RowLayout {
-            Layout.fillWidth: true
-            Label { text: "Data location" }
-            TextField {
-                objectName: "dataPathField"
-                Layout.fillWidth: true
-                readOnly: true
-                text: backend.dataPath
-            }
-            Button {
-                objectName: "openFolderButton"
-                text: "Open folder"
-                icon.name: "document-open-folder"
-                onClicked: backend.openDataFolder()
-            }
-        }
-
-        Kirigami.Separator { Layout.fillWidth: true }
-        Kirigami.Heading { level: 4; text: "Reminders" }
-        Label {
-            Layout.fillWidth: true
-            text: "One notification a day when an app or title has been in front for the set time. Idle time is included."
-            wrapMode: Text.Wrap
-            opacity: 0.7
-        }
-        Repeater {
-            model: page.values ? page.values.reminders : []
-            delegate: RowLayout {
-                required property var modelData
-                required property int index
-                Label {
-                    Layout.preferredWidth: Math.min(page.unit * 18, page.width * 0.5)
-                    text: modelData.match + " · " + modelData.minutes + (modelData.minutes === 1 ? " minute" : " minutes") + " a day"
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                }
-                ToolButton {
-                    objectName: "removeReminder_" + index
-                    icon.name: "list-remove"
-                    text: "Remove"
-                    onClicked: {
-                        var position = index;
-                        page.change(function (next) { next.reminders.splice(position, 1); });
+                spacing: Math.round(page.unit * 0.3)
+                Repeater {
+                    model: page.sections
+                    delegate: KButton {
+                        required property var modelData
+                        objectName: "section_" + modelData.key
+                        text: modelData.text
+                        onClicked: page.scrollTo(modelData.key)
                     }
                 }
             }
-        }
-        Flow {
-            Layout.fillWidth: true
-            spacing: Kirigami.Units.smallSpacing
-            SuggestField {
-                id: reminderMatch
-                objectName: "reminderMatch"
-                width: Math.min(page.unit * 18, page.width * 0.5)
-                placeholder: "App name or title word"
-                hint: page.reminderMatchText
-                onAccepted: page.addReminder()
-                onTextChanged: page.reminderMatchText = backend.matchText(text)
-            }
-            SpinBox {
-                id: reminderMinutes
-                objectName: "reminderMinutes"
-                from: 1
-                to: 1440
-                value: 45
-                stepSize: 5
-                editable: true
-            }
-            Label {
-                height: reminderMinutes.height
-                verticalAlignment: Text.AlignVCenter
-                text: "minutes a day"
-            }
-            Button {
-                objectName: "addReminderButton"
-                text: "Add"
-                icon.name: "list-add"
-                onClicked: page.addReminder()
+            Rectangle {
+                Layout.fillWidth: true
+                visible: page.logic.error !== ""
+                implicitHeight: errorText.implicitHeight + Theme.gap
+                radius: Theme.smallRadius
+                color: Theme.badSoft
+                KText {
+                    id: errorText
+                    objectName: "settingsError"
+                    x: Theme.gap
+                    y: Theme.gap / 2
+                    width: parent.width - Theme.gap * 2
+                    text: page.logic.error
+                    wrapMode: Text.Wrap
+                }
             }
         }
 
-        Label {
-            objectName: "reminderPreview"
+        Flickable {
+            id: flick
+            objectName: "settingsScroll"
             Layout.fillWidth: true
-            visible: text !== ""
-            text: page.reminderMatchText
-            wrapMode: Text.Wrap
-            opacity: 0.7
-            textFormat: Text.PlainText
-        }
+            Layout.fillHeight: true
+            contentWidth: width
+            contentHeight: body.implicitHeight + Theme.pad * 3
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            T.ScrollBar.vertical: KScrollBar {}
 
-        Kirigami.Separator { Layout.fillWidth: true }
-        Kirigami.Heading { level: 4; text: "Excluded titles" }
-        Label {
-            Layout.fillWidth: true
-            text: "Windows whose title or app name contains an entry are recorded by app name only."
-            wrapMode: Text.Wrap
-            opacity: 0.7
-        }
-        Repeater {
-            model: page.values ? page.values.excluded : []
-            delegate: RowLayout {
-                id: excludedRow
-                required property string modelData
-                required property int index
-                readonly property var match: page.matchState[index] || ({ open: false, label: "" })
-                spacing: Kirigami.Units.largeSpacing
-                Rectangle {
-                    objectName: "excludedDot_" + excludedRow.index
-                    implicitWidth: page.unit * 0.6
-                    implicitHeight: implicitWidth
-                    radius: width / 2
-                    color: excludedRow.match.open ? Kirigami.Theme.positiveTextColor : "transparent"
-                    border.color: excludedRow.match.open ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.disabledTextColor
-                }
-                Label {
-                    Layout.preferredWidth: Math.min(page.unit * 16, page.width * 0.36)
-                    text: excludedRow.modelData
-                    elide: Text.ElideRight
-                    textFormat: Text.PlainText
-                }
-                Label {
-                    objectName: "excludedState_" + excludedRow.index
-                    Layout.preferredWidth: Math.min(page.unit * 12, page.width * 0.28)
-                    text: excludedRow.match.label
-                    color: excludedRow.match.open ? Kirigami.Theme.positiveTextColor : Kirigami.Theme.textColor
-                    font.bold: excludedRow.match.open
-                    opacity: excludedRow.match.open ? 1 : 0.7
-                    elide: Text.ElideRight
-                }
-                ToolButton {
-                    objectName: "removeExcluded_" + excludedRow.index
-                    icon.name: "list-remove"
-                    text: "Remove"
-                    onClicked: {
-                        var position = excludedRow.index;
-                        page.change(function (next) { next.excluded.splice(position, 1); });
+            ColumnLayout {
+                id: body
+                x: (flick.width - width) / 2
+                y: Theme.gap
+                width: page.column
+                spacing: Theme.pad * 1.4
+                visible: page.values !== null
+
+                Section {
+                    id: generalSection
+                    title: "General"
+
+                    SettingRow {
+                        title: "Start with PC"
+                        note: backend.preview !== "" ? "Not available in a preview" : "Record from sign-in"
+                        KSwitch {
+                            objectName: "startWithPcSwitch"
+                            enabled: backend.preview === ""
+                            Accessible.name: "Start with PC"
+                            checked: page.logic.startWithPc
+                            onToggled: {
+                                page.logic.setStartWithPc(checked);
+                                checked = Qt.binding(function () { return page.logic.startWithPc; });
+                            }
+                        }
+                    }
+                    Divider {}
+                    SettingRow {
+                        title: "Desktop widget"
+                        note: backend.preview !== "" ? "Not available in a preview" : "Top right of the rightmost screen"
+                        KSwitch {
+                            objectName: "widgetSwitch"
+                            enabled: backend.preview === ""
+                            Accessible.name: "Desktop widget"
+                            checked: page.logic.widget
+                            onToggled: {
+                                page.logic.setWidget(checked);
+                                checked = Qt.binding(function () { return page.logic.widget; });
+                            }
+                        }
+                    }
+                    Divider {}
+                    SettingRow {
+                        title: "Theme"
+                        narrow: page.narrow
+                        KSelect {
+                            objectName: "themeCombo"
+                            Layout.preferredWidth: page.unit * 10
+                            model: page.logic.themeLabels
+                            currentIndex: page.logic.themeKeys.indexOf(appearance.theme)
+                            onActivated: function (index) {
+                                appearance.setTheme(page.logic.themeKeys[index]);
+                                currentIndex = Qt.binding(function () { return page.logic.themeKeys.indexOf(appearance.theme); });
+                            }
+                        }
+                    }
+                    Divider {}
+                    SettingRow {
+                        title: "Text size"
+                        note: page.logic.zoomHint
+                        narrow: page.narrow
+                        KSelect {
+                            objectName: "zoomCombo"
+                            Layout.preferredWidth: page.unit * 10
+                            model: page.logic.zoomLabels
+                            currentIndex: appearance.zoomLevels.indexOf(appearance.zoom)
+                            onActivated: function (index) {
+                                appearance.setZoom(appearance.zoomLevels[index]);
+                                currentIndex = Qt.binding(function () { return appearance.zoomLevels.indexOf(appearance.zoom); });
+                            }
+                        }
                     }
                 }
+
+                Section {
+                    id: recordingSection
+                    title: "Recording hours"
+
+                    Repeater {
+                        model: 7
+                        delegate: SettingRow {
+                            id: dayRow
+                            required property int index
+                            readonly property bool hours: !!page.values && page.values.days[index].mode === "hours"
+                            title: page.logic.dayNames[index]
+                            narrow: page.narrow
+                            Layout.minimumHeight: Theme.control
+
+                            KSelect {
+                                objectName: "dayMode_" + dayRow.index
+                                Layout.preferredWidth: page.unit * 10
+                                model: page.logic.modeLabels
+                                currentIndex: page.values ? page.logic.modeKeys.indexOf(page.values.days[dayRow.index].mode) : 0
+                                onActivated: function (index) {
+                                    page.logic.setMode(dayRow.index, index);
+                                    currentIndex = Qt.binding(function () {
+                                        return page.values ? page.logic.modeKeys.indexOf(page.values.days[dayRow.index].mode) : 0;
+                                    });
+                                }
+                            }
+                            // The room is kept, so that rows do not move when hours are chosen.
+                            Item {
+                                visible: !page.narrow || dayRow.hours
+                                implicitWidth: hourFields.implicitWidth
+                                implicitHeight: Theme.control
+                                RowLayout {
+                                    id: hourFields
+                                    anchors.fill: parent
+                                    spacing: Math.round(page.unit * 0.4)
+                                    opacity: dayRow.hours ? 1 : 0
+                                    KField {
+                                        objectName: "dayFrom_" + dayRow.index
+                                        readonly property var source: function () { return page.values ? page.values.days[dayRow.index].from : ""; }
+                                        Layout.preferredWidth: page.unit * 4.4
+                                        visible: dayRow.hours || !page.narrow
+                                        enabled: dayRow.hours
+                                        text: source()
+                                        horizontalAlignment: Text.AlignHCenter
+                                        onEditingFinished: page.logic.setHour(this, dayRow.index, "from")
+                                    }
+                                    KText {
+                                        text: "to"
+                                        color: Theme.muted
+                                        visible: dayRow.hours
+                                        Layout.preferredWidth: page.unit * 0.9
+                                    }
+                                    Item { visible: !dayRow.hours; Layout.preferredWidth: page.unit * 0.9 }
+                                    KField {
+                                        objectName: "dayTo_" + dayRow.index
+                                        readonly property var source: function () { return page.values ? page.values.days[dayRow.index].to : ""; }
+                                        Layout.preferredWidth: page.unit * 4.4
+                                        visible: dayRow.hours || !page.narrow
+                                        enabled: dayRow.hours
+                                        text: source()
+                                        horizontalAlignment: Text.AlignHCenter
+                                        onEditingFinished: page.logic.setHour(this, dayRow.index, "to")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Divider {}
+                    SettingRow {
+                        title: "Day starts at"
+                        note: "Time after midnight counts toward the day before"
+                        narrow: page.narrow
+                        KField {
+                            objectName: "dayStartField"
+                            readonly property var source: function () { return page.values ? page.values.dayStart : ""; }
+                            Layout.preferredWidth: page.unit * 4.4
+                            horizontalAlignment: Text.AlignHCenter
+                            text: source()
+                            onEditingFinished: page.logic.setDayStart(this)
+                        }
+                    }
+                    Divider {}
+                    SettingRow {
+                        title: "Idle after"
+                        note: "Time without mouse or keyboard input"
+                        narrow: page.narrow
+                        KSelect {
+                            objectName: "idleCombo"
+                            Layout.preferredWidth: page.unit * 10
+                            model: page.logic.idleLabels
+                            currentIndex: page.values ? page.logic.idleChoices.indexOf(page.values.idleSeconds) : 1
+                            displayText: currentIndex < 0 && page.values ? page.logic.idleText(page.values.idleSeconds) : currentText
+                            onActivated: function (index) {
+                                page.logic.setIdle(index);
+                                currentIndex = Qt.binding(function () {
+                                    return page.values ? page.logic.idleChoices.indexOf(page.values.idleSeconds) : 1;
+                                });
+                            }
+                        }
+                    }
+                }
+
+                Section {
+                    id: reminderSection
+                    title: "Reminders"
+
+                    KText {
+                        Layout.fillWidth: true
+                        text: "One notification a day when an app or title has been in front for the set time. Idle time is included."
+                        color: Theme.muted
+                        wrapMode: Text.Wrap
+                    }
+                    Repeater {
+                        model: page.logic.reminders
+                        delegate: RowLayout {
+                            id: reminderRow
+                            required property var modelData
+                            required property int index
+                            Layout.fillWidth: true
+                            spacing: Theme.gap
+                            KText {
+                                objectName: "reminderName"
+                                property bool elidable: true
+                                Layout.fillWidth: true
+                                text: reminderRow.modelData.match
+                                elide: Text.ElideRight
+                            }
+                            KText {
+                                objectName: "reminderLimit"
+                                Layout.preferredWidth: page.unit * (page.narrow ? 6 : 9)
+                                text: reminderRow.modelData.minutes
+                                      + (page.narrow ? " min a day" : reminderRow.modelData.minutes === 1 ? " minute a day" : " minutes a day")
+                                color: Theme.muted
+                                horizontalAlignment: Text.AlignRight
+                            }
+                            KButton {
+                                objectName: "removeReminder_" + reminderRow.index
+                                variant: "ghost"
+                                glyph: "list-remove"
+                                text: "Remove"
+                                display: page.narrow ? T.AbstractButton.IconOnly : T.AbstractButton.TextBesideIcon
+                                onClicked: page.logic.removeReminder(reminderRow.index)
+                            }
+                        }
+                    }
+                    Divider {}
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: page.narrow ? 2 : 4
+                        columnSpacing: Theme.gap
+                        rowSpacing: Theme.gap
+                        SuggestField {
+                            id: reminderMatch
+                            key: "reminderMatch"
+                            Layout.fillWidth: true
+                            Layout.columnSpan: page.narrow ? 2 : 1
+                            placeholder: "App name or title word"
+                            hint: page.logic.reminderMatch
+                            onTextChanged: page.logic.reminderInput = text
+                            onAccepted: reminderAdd.clicked()
+                        }
+                        KStepper {
+                            id: reminderMinutes
+                            objectName: "reminderMinutes"
+                            from: 1
+                            to: 1440
+                            value: 45
+                            stepSize: 5
+                            editable: true
+                        }
+                        KText {
+                            Layout.fillWidth: page.narrow
+                            text: "minutes a day"
+                            color: Theme.muted
+                        }
+                        KButton {
+                            id: reminderAdd
+                            objectName: "addReminderButton"
+                            Layout.alignment: Qt.AlignRight
+                            Layout.columnSpan: page.narrow ? 2 : 1
+                            text: "Add"
+                            glyph: "list-add"
+                            variant: "primary"
+                            onClicked: {
+                                if (page.logic.addReminder(reminderMatch.text, reminderMinutes.value)) {
+                                    reminderMatch.text = "";
+                                }
+                            }
+                        }
+                    }
+                    KText {
+                        objectName: "reminderPreview"
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: page.logic.reminderMatch
+                        color: Theme.muted
+                        wrapMode: Text.Wrap
+                    }
+                }
+
+                Section {
+                    id: recordsSection
+                    title: "Records"
+
+                    SettingRow {
+                        title: "Auto-delete"
+                        narrow: page.narrow
+                        KSelect {
+                            objectName: "autoDeleteCombo"
+                            Layout.preferredWidth: page.unit * 10
+                            model: page.logic.deleteLabels
+                            currentIndex: page.values ? page.logic.deleteChoices.indexOf(page.values.autoDeleteDays) : 0
+                            displayText: currentIndex < 0 && page.values ? "After " + page.values.autoDeleteDays + " days" : currentText
+                            onActivated: function (index) {
+                                page.logic.chooseAutoDelete(index);
+                                currentIndex = Qt.binding(function () {
+                                    return page.values ? page.logic.deleteChoices.indexOf(page.values.autoDeleteDays) : 0;
+                                });
+                            }
+                        }
+                    }
+                    Divider {}
+                    KText { text: "Data location" }
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: page.narrow ? 1 : 2
+                        columnSpacing: Theme.gap
+                        KField {
+                            objectName: "dataPathField"
+                            property bool elidable: true
+                            Layout.fillWidth: true
+                            readOnly: true
+                            text: backend.dataPath
+                        }
+                        KButton {
+                            objectName: "openFolderButton"
+                            Layout.alignment: Qt.AlignRight
+                            text: "Open folder"
+                            glyph: "document-open-folder"
+                            onClicked: backend.openDataFolder()
+                        }
+                    }
+                }
+
+                Section {
+                    id: privacySection
+                    title: "Privacy"
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.pad
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 0
+                            KText {
+                                Layout.fillWidth: true
+                                text: "Private windows (Firefox, Zen)"
+                                wrapMode: Text.Wrap
+                            }
+                            KText {
+                                Layout.fillWidth: true
+                                text: page.logic.privateWindows ? "Recorded by app name only" : "Titles of private windows are saved"
+                                color: Theme.muted
+                                font.pointSize: Theme.size * 0.9
+                                wrapMode: Text.Wrap
+                            }
+                            RowLayout {
+                                visible: page.logic.privateWindows
+                                spacing: Math.round(page.unit * 0.35)
+                                Rectangle {
+                                    objectName: "privateDot"
+                                    implicitWidth: Math.round(page.unit * 0.6)
+                                    implicitHeight: implicitWidth
+                                    radius: width / 2
+                                    color: page.logic.privateState.open ? Theme.good : "transparent"
+                                    border.color: page.logic.privateState.open ? Theme.good : Theme.muted
+                                }
+                                KText {
+                                    objectName: "privateState"
+                                    text: page.logic.privateState.label
+                                    color: page.logic.privateState.open ? Theme.good : Theme.muted
+                                    font.pointSize: Theme.size * 0.9
+                                    font.bold: page.logic.privateState.open
+                                }
+                            }
+                        }
+                        KSwitch {
+                            objectName: "privateSwitch"
+                            Accessible.name: "Private windows"
+                            checked: page.logic.privateWindows
+                            onToggled: {
+                                page.logic.setPrivateWindows(checked);
+                                checked = Qt.binding(function () { return page.logic.privateWindows; });
+                            }
+                        }
+                    }
+                    Divider {}
+                    KText { text: "Excluded titles" }
+                    KText {
+                        Layout.fillWidth: true
+                        text: "Windows whose title or app name contains an entry are recorded by app name only."
+                        color: Theme.muted
+                        font.pointSize: Theme.size * 0.9
+                        wrapMode: Text.Wrap
+                    }
+                    Repeater {
+                        model: page.logic.excluded
+                        delegate: RowLayout {
+                            id: excludedRow
+                            required property string modelData
+                            required property int index
+                            readonly property var match: page.logic.matchState[index] || ({ open: false, label: "" })
+                            Layout.fillWidth: true
+                            spacing: Theme.gap
+                            Rectangle {
+                                objectName: "excludedDot_" + excludedRow.index
+                                implicitWidth: Math.round(page.unit * 0.6)
+                                implicitHeight: implicitWidth
+                                radius: width / 2
+                                color: excludedRow.match.open ? Theme.good : "transparent"
+                                border.color: excludedRow.match.open ? Theme.good : Theme.muted
+                            }
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 0
+                                KText {
+                                    objectName: "excludedName"
+                                    property bool elidable: true
+                                    Layout.fillWidth: true
+                                    text: excludedRow.modelData
+                                    elide: Text.ElideRight
+                                }
+                                KText {
+                                    objectName: "excludedState_" + excludedRow.index
+                                    Layout.fillWidth: true
+                                    visible: page.narrow
+                                    text: excludedRow.match.label
+                                    color: excludedRow.match.open ? Theme.good : Theme.muted
+                                    font.pointSize: Theme.size * 0.9
+                                    font.bold: excludedRow.match.open
+                                    wrapMode: Text.Wrap
+                                }
+                            }
+                            KText {
+                                objectName: "excludedState_" + excludedRow.index
+                                Layout.preferredWidth: page.unit * 11
+                                visible: !page.narrow
+                                horizontalAlignment: Text.AlignRight
+                                text: excludedRow.match.label
+                                color: excludedRow.match.open ? Theme.good : Theme.muted
+                                font.bold: excludedRow.match.open
+                            }
+                            KButton {
+                                objectName: "removeExcluded_" + excludedRow.index
+                                variant: "ghost"
+                                glyph: "list-remove"
+                                text: "Remove"
+                                display: page.narrow ? T.AbstractButton.IconOnly : T.AbstractButton.TextBesideIcon
+                                onClicked: page.logic.removeExcluded(excludedRow.modelData)
+                            }
+                        }
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Theme.gap
+                        SuggestField {
+                            id: excludedField
+                            key: "excludedField"
+                            Layout.fillWidth: true
+                            placeholder: "Title or app name"
+                            hint: page.logic.excludedMatch
+                            onTextChanged: page.logic.excludedInput = text
+                            onAccepted: excludedAdd.clicked()
+                        }
+                        KButton {
+                            id: excludedAdd
+                            objectName: "addExcludedButton"
+                            text: "Add"
+                            glyph: "list-add"
+                            variant: "primary"
+                            onClicked: {
+                                if (page.logic.addExcluded(excludedField.text)) {
+                                    excludedField.text = "";
+                                }
+                            }
+                        }
+                    }
+                    KText {
+                        objectName: "exclusionPreview"
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        text: page.logic.excludedMatch
+                        color: Theme.muted
+                        wrapMode: Text.Wrap
+                    }
+                }
+                // Room below the last field for its list of choices.
+                Item { Layout.preferredHeight: page.unit }
             }
         }
-        RowLayout {
-            SuggestField {
-                id: excludedField
-                objectName: "excludedField"
-                Layout.preferredWidth: Math.min(page.unit * 18, page.width * 0.5)
-                placeholder: "Title or app name"
-                hint: page.excludedMatch
-                onAccepted: page.addExcluded()
-                onTextChanged: page.excludedMatch = backend.matchText(text)
-            }
-            Button {
-                objectName: "addExcludedButton"
-                text: "Add"
-                icon.name: "list-add"
-                onClicked: page.addExcluded()
-            }
-        }
-        Label {
-            objectName: "exclusionPreview"
-            Layout.fillWidth: true
-            visible: text !== ""
-            text: page.excludedMatch
-            wrapMode: Text.Wrap
-            opacity: 0.7
-            textFormat: Text.PlainText
-        }
-        // Room below the last field for its list of choices.
-        Item { Layout.preferredHeight: page.unit * 2 }
     }
 
-    Component {
-        id: dayLabel
-        Label {
-            property int day
-            text: page.dayNames[day]
-        }
-    }
-    Component {
-        id: modeBox
-        ComboBox {
-            property int day
-            objectName: "dayMode_" + day
-            implicitWidth: page.unit * 9
-            model: ["All day", "Set hours", "Off"]
-            currentIndex: page.values ? page.modeKeys.indexOf(page.values.days[day].mode) : 0
-            onActivated: function (index) {
-                var target = day;
-                page.change(function (next) { next.days[target].mode = page.modeKeys[index]; });
-                currentIndex = Qt.binding(function () {
-                    return page.values ? page.modeKeys.indexOf(page.values.days[day].mode) : 0;
-                });
-            }
-        }
-    }
-    Component {
-        id: fromField
-        TextField {
-            property int day
-            objectName: "dayFrom_" + day
-            readonly property var source: function () { return page.values ? page.values.days[day].from : ""; }
-            implicitWidth: page.unit * 5
-            enabled: !!page.values && page.values.days[day].mode === "hours"
-            text: source()
-            onEditingFinished: {
-                var target = day;
-                page.setTime(this, page.values.days[day].from, function (next, value) { next.days[target].from = value; });
-            }
-        }
-    }
-    Component {
-        id: toLabel
-        Label {
-            property int day
-            text: "to"
-        }
-    }
-    Component {
-        id: toField
-        TextField {
-            property int day
-            objectName: "dayTo_" + day
-            readonly property var source: function () { return page.values ? page.values.days[day].to : ""; }
-            implicitWidth: page.unit * 5
-            enabled: !!page.values && page.values.days[day].mode === "hours"
-            text: source()
-            onEditingFinished: {
-                var target = day;
-                page.setTime(this, page.values.days[day].to, function (next, value) { next.days[target].to = value; });
-            }
-        }
-    }
-
-    Dialog {
+    KDialog {
         id: autoDeleteDialog
         objectName: "autoDeleteDialog"
         title: "Auto-delete"
-        modal: true
-        parent: Overlay.overlay
-        anchors.centerIn: parent
-        width: Math.min(page.unit * 24, parent.width * 0.9)
-        Label {
-            width: parent.width
+        confirmText: "Turn on"
+        confirmName: "confirmAutoDeleteButton"
+        KText {
+            Layout.fillWidth: true
             wrapMode: Text.Wrap
-            text: "Records older than " + page.pendingAutoDelete + " days will be deleted now and from then on."
+            text: "Records older than " + page.logic.pendingAutoDelete + " days will be deleted now and from then on."
         }
-        footer: DialogButtonBox {
-            Button {
-                objectName: "confirmAutoDeleteButton"
-                text: "Turn on"
-                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
-            }
-            Button {
-                text: "Cancel"
-                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
-            }
+        onAccepted: page.logic.confirmAutoDelete()
+    }
+
+    Connections {
+        target: page.logic
+        function onAutoDeleteRequested() {
+            autoDeleteDialog.open();
         }
-        onAccepted: page.change(function (next) { next.autoDeleteDays = page.pendingAutoDelete; })
     }
 }

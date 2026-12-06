@@ -183,11 +183,11 @@ def close_window(text):
                 "return count;")
 
 
-def desktop_entry(identifier, name):
+def desktop_entry(identifier, name, icon=""):
     directory = paths.data_home() / "applications"
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"{identifier}.desktop").write_text(
-        f"[Desktop Entry]\nType=Application\nName={name}\nExec=true\n")
+        f"[Desktop Entry]\nType=Application\nName={name}\nExec=true\n" + (f"Icon={icon}\n" if icon else ""))
 
 
 class TestWindow:

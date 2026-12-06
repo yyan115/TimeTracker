@@ -115,6 +115,11 @@ class Appearance(QObject):
     def theme(self):
         return self._theme
 
+    @Property(bool, notify=changed)
+    def dark(self):
+        """Whether the colors in use are a dark scheme."""
+        return self.application.palette().color(QPalette.ColorRole.Window).lightness() < 128
+
     @Property(float, notify=changed)
     def zoom(self):
         return self._zoom
@@ -168,6 +173,8 @@ class Appearance(QObject):
 
     def eventFilter(self, watched, event):
         kind = event.type()
+        if kind == QEvent.Type.ApplicationPaletteChange:
+            self.changed.emit()  # The desktop's colors were changed.
         if kind not in (QEvent.Type.Wheel, QEvent.Type.KeyPress):
             return False
         if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:

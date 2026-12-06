@@ -1,7 +1,30 @@
 """History periods, totals, search and export. Read-only."""
 from datetime import date, timedelta
+import os
 
 from . import store
+
+# Parsed rows of day files, so that a file is read again only after it changed.
+# Past days never change, and the window asks for them often.
+CACHED_DAYS = 100
+_cache = {}
+
+
+def read_day(root, day):
+    """The rows of a day, as store.read_day gives them. The list is shared."""
+    path = store.day_path(root, day)
+    try:
+        status = os.stat(path)
+    except FileNotFoundError:
+        _cache.pop(path, None)
+        return []
+    signature = (status.st_mtime_ns, status.st_size, status.st_ino)
+    known = _cache.pop(path, None)
+    rows = known[1] if known and known[0] == signature else store.read_day(root, day)
+    _cache[path] = (signature, rows)  # Most recently used last.
+    while len(_cache) > CACHED_DAYS:
+        del _cache[next(iter(_cache))]
+    return rows
 
 
 def format_duration(seconds):
@@ -65,7 +88,7 @@ def load(root, key, today, search=""):
     needle = search.strip().casefold()
     rows = []
     for day in period_days(root, key, today):
-        rows.extend(r for r in store.read_day(root, day) if r.seconds > 0 and (not needle or matches(r, needle)))
+        rows.extend(r for r in read_day(root, day) if r.seconds > 0 and (not needle or matches(r, needle)))
     return rows
 
 
@@ -99,6 +122,62 @@ def summarize(rows, search=""):
     for item in ordered:
         item["titles"] = sorted(item["titles"].values(), key=lambda t: (-t["focused"], t["title"].casefold()))
     return {"total": total, "idle": idle, "apps": ordered}
+
+
+def segments(rows, day_begins):
+    """The stretches of one day, for drawing it as a strip.
+
+    `at` is in seconds after the start of the day. Rows of the same app that
+    follow each other become one stretch.
+    """
+    result = []
+    for row in rows:
+        at = row.start - day_begins
+        previous = result[-1] if result else None
+        if (previous and previous["app"] == row.app and previous["input"] == row.input
+                and 0 <= at - previous["at"] - previous["seconds"] <= 1):
+            previous["seconds"] = at + row.seconds - previous["at"]
+        elif row.seconds > 0:
+            result.append({"at": at, "seconds": row.seconds, "app": row.app, "input": row.input})
+    return result
+
+
+def longest_stretch(stretches):
+    """The longest time one app stayed in front with input, or None."""
+    active = [s for s in stretches if s["input"]]
+    return max(active, key=lambda s: s["seconds"], default=None)
+
+
+def chart_days(root, key, today):
+    """The calendar days a chart of a period covers, including days without records."""
+    kind, _, value = key.partition(":")
+    if key == "week":
+        return [today - timedelta(days=back) for back in range(6, -1, -1)]
+    if kind == "month":
+        year, month = (int(part) for part in value.split("-"))
+        day = date(year, month, 1)
+        result = []
+        while day.month == month and day <= today:
+            result.append(day)
+            day += timedelta(days=1)
+        return result
+    return period_days(root, key, today)
+
+
+def daily_totals(root, days, search=""):
+    """Focused and idle seconds per day, split by app."""
+    needle = search.strip().casefold()
+    result = []
+    for day in days:
+        apps = {}
+        idle = 0
+        for row in read_day(root, day):
+            if row.seconds > 0 and (not needle or matches(row, needle)):
+                apps[row.app] = apps.get(row.app, 0) + row.seconds
+                if not row.input:
+                    idle += row.seconds
+        result.append({"day": day, "total": sum(apps.values()), "idle": idle, "apps": apps})
+    return result
 
 
 def export_name(key, today):

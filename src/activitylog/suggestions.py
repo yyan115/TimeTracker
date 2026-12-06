@@ -1,7 +1,7 @@
 """Apps and titles to choose from when excluding titles or adding a reminder."""
 from datetime import timedelta
 
-from . import store
+from . import history, store
 
 DAYS = 30
 MAX_APPS = 8
@@ -27,7 +27,7 @@ def build(root, today, open_windows=()):
     for day in store.list_days(root):
         if day < oldest:
             continue
-        for row in store.read_day(root, day):
+        for row in history.read_day(root, day):
             add(row.app, row.title, row.seconds, row.end)
             latest = max(latest, row.end)
     for app, title in open_windows:

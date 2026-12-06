@@ -60,6 +60,8 @@ def main():
                         help="Leave the screen saver interface for the scenario to provide.")
     parser.add_argument("--xwayland", action="store_true")
     options = parser.parse_args()
+    # When this runner is stopped, the hidden desktop is stopped with it.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
 
     base = Path(tempfile.mkdtemp(prefix="al-e2e-"))
     out = Path(options.out).resolve()
@@ -67,8 +69,10 @@ def main():
     for name in ("home", "run", "tmp"):
         (base / name).mkdir(mode=0o700)
     environment = {
-        key: os.environ[key] for key in ("PATH", "LANG", "USER", "LOGNAME", "SHELL", "AL_THEME") if key in os.environ
+        key: os.environ[key] for key in ("PATH", "LANG", "USER", "LOGNAME", "SHELL") if key in os.environ
     }
+    # Options of the scenarios.
+    environment.update({key: value for key, value in os.environ.items() if key.startswith("AL_")})
     home = base / "home"
     environment.update(
         HOME=str(home), XDG_RUNTIME_DIR=str(base / "run"), TMPDIR=str(base / "tmp"),
@@ -121,6 +125,7 @@ def main():
                 os.killpg(process.pid, signal.SIGKILL)
                 print("TIMEOUT")
     finally:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
         code = int(result.read_text()) if result.exists() else 99
         system_daemon.kill()
         clean_up(base)

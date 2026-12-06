@@ -39,6 +39,9 @@ from lib import (APPIMAGE, OUT, Pointer, TestWindow, close_window, screenshot, a
                  install_appimage, paths, pump, set_settings, start_recorder, status, stop_recorder, store, today,
                  wait_for, window_with, windows)
 from activitylog import app as gui, integration  # noqa: E402
+import design  # noqa: E402
+import uikit  # noqa: E402
+from uikit import anywhere, click, find, items, label, press, texts  # noqa: E402
 
 os.environ["APPIMAGE"] = str(APPIMAGE)
 install_appimage()
@@ -86,41 +89,10 @@ pump(2)
 gui.configure(qt_application)
 engine, backend = gui.create(qt_application)
 window = engine.rootObjects()[0]
+uikit.attach(window)
 window.setWidth(960)
 window.setHeight(680)
 pump(3)
-
-
-def items(item=None):
-    item = item or window.contentItem()
-    yield item
-    for child in item.childItems():
-        yield from items(child)
-
-
-def find(name):
-    return next((i for i in items() if i.objectName() == name and i.isVisible()), None)
-
-
-def anywhere(name):
-    return next((i for i in items() if i.objectName() == name), None)
-
-
-def texts():
-    return [i.property("text") for i in items() if i.isVisible() and isinstance(i.property("text"), str)]
-
-
-def click(name_or_item):
-    item = find(name_or_item) if isinstance(name_or_item, str) else name_or_item
-    assert item is not None, f"{name_or_item} is not visible"
-    point = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
-    QTest.mouseClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
-    pump(0.7)
-
-
-def press(key, modifier=Qt.KeyboardModifier.NoModifier):
-    QTest.keyClick(window, key, modifier)
-    pump(0.1)
 
 
 def type_into(name, value, submit=True):
@@ -143,7 +115,8 @@ def choose(name, target):
     click(combo)
     pump(0.5)
     entries = [i for i in items() if i.isVisible() and i.property("text") == wanted
-               and ("MenuItem" in i.metaObject().className() or "ItemDelegate" in i.metaObject().className())]
+               and (i.objectName() == "option" or "MenuItem" in i.metaObject().className()
+                    or "ItemDelegate" in i.metaObject().className())]
     if not entries:
         seen = sorted({(i.metaObject().className(), i.property("text")) for i in items()
                        if i.isVisible() and i.property("text") == wanted})
@@ -155,11 +128,6 @@ def choose(name, target):
 def shot(name):
     pump(0.8)
     window.grabWindow().save(str(OUT / f"{THEME}-{name}.png"))
-
-
-def label(name):
-    item = find(name)
-    return item.property("text") if item else None
 
 
 timeline = backend.timeline
@@ -180,7 +148,8 @@ click("pauseButton")
 check("7 Resume resumes", not status()["paused"] and wait_for(lambda: label("stateLabel") == "Recording", 5))
 
 print("== History")
-click("tabHistory")
+design.open_page("history")
+design.show_periods()
 entries = sorted((i for i in items() if i.objectName().startswith("period_")), key=lambda i: i.y())
 periods = [i.property("text") for i in entries]
 check("7 periods are listed like a browser history",
@@ -188,6 +157,7 @@ check("7 periods are listed like a browser history",
       and f"{old_month:%B %Y}" in periods, str(periods))
 check("7 today shows the recorded rows", timeline.rowCount() > 0 and label("periodHeading") == "Today",
       f"{timeline.rowCount()} rows")
+design.show_periods()
 click("period_yesterday")
 check("7 Yesterday shows its rows", timeline.rowCount() == len(SAMPLE), f"{timeline.rowCount()} rows")
 check("7 totals include idle time", label("totalLabel") == "Total 2h 50m · Idle 34m 00s",
@@ -196,6 +166,7 @@ shot("history-yesterday")
 
 
 def total_rows():
+    design.show_totals()
     found = sorted((i for i in items() if i.isVisible() and (i.objectName().startswith("appRow_")
                     or i.objectName().startswith("titleRow_"))), key=lambda i: i.y())
     return [(i.property("kind"), i.property("label"), i.property("focused"), i.property("idle")) for i in found]
@@ -203,6 +174,7 @@ def total_rows():
 
 def cells():
     """The totals table as it is displayed, not as the model holds it."""
+    design.show_totals()
     table = {}
     for item in items():
         if item.isVisible() and item.objectName().startswith("appRow_"):
@@ -215,15 +187,17 @@ check("7 every column of the totals table shows its values", cells() == {
     "Game": ("1h 05m", "", "40m 00s"), "Editor": ("57m 00s", "", "8m 00s"),
     "Browser": ("42m 00s", "34m 00s", "1h 03m"), "Chat": ("6m 00s", "", "2h 29m")}, str(cells()))
 
+design.show_timeline()
 chat_line = next(i for i in items() if i.objectName() == "entry" and i.isVisible() and i.property("app") == "Chat")
 shown_line = [i.property("text") for i in items(chat_line)
               if i.isVisible() and isinstance(i.property("text"), str) and i.property("text")]
 check("7 a timeline entry displays its time, app, title, duration and other apps",
-      all(text in shown_line for text in ("11:29:00 to 11:35:00", "Chat", "# general — Chat", "6m 00s",
-                                          "Also open: Browser, Game")), str(shown_line))
+      all(text in shown_line for text in design.entry_texts("11:29:00", "11:35:00", "Chat", "# general — Chat",
+                                                          "6m 00s", "Browser, Game")), str(shown_line))
 
 print("== Titles inside an app")
 check("n3 apps start collapsed", all(row[0] == "app" for row in total_rows()), str(total_rows()))
+design.show_totals()
 click("expandApp_Browser")
 shown = total_rows()
 position = next(i for i, row in enumerate(shown) if row[1] == "Browser")
@@ -236,27 +210,33 @@ shot("history-expanded")
 click("expandApp_Browser")
 click("expandApp_Editor")
 check("n3 collapsing hides the titles", all(row[0] == "app" for row in total_rows()))
+design.show_periods()
 click("period_week")
 today_rows = len([r for r in store.read_day(paths.data_dir(), base) if r.seconds > 0])
 check("7 Last 7 days adds the days together", abs(timeline.rowCount() - len(SAMPLE) - 3 - today_rows) <= 1,
       f"{timeline.rowCount()} rows, {today_rows} of them today")
 shot("history-week")
 month_key = f"month:{old_month:%Y-%m}"
+design.show_periods()
 click("period_" + month_key)
 check("7 an older month shows its rows",
       timeline.rowCount() == 2 and label("periodHeading") == f"{old_month:%B %Y}", label("periodHeading"))
+design.show_periods()
 click("expand_" + month_key)
 day_key = f"period_day:{old_month.isoformat()}"
 check("7 a month expands into days", find(day_key) is not None)
 stray = [i.objectName() for i in items() if i.objectName().startswith("period_") and i.objectName() != "period_" + month_key
          and (i.property("activeFocus") or i.property("highlighted"))]
 check("7 opening a month leaves only that month marked", not stray, str(stray))
+design.show_periods()
 click(day_key)
 check("7 a single day can be opened", timeline.rowCount() == 2)
 shot("history-day")
+design.show_periods()
 click("expand_" + month_key)
 check("7 a month collapses again", find(day_key) is None)
 
+design.show_periods()
 click("period_yesterday")
 type_into("searchField", "rice", submit=False)
 pump(0.8)
@@ -298,6 +278,7 @@ print("== Deleting single entries")
 
 
 def entry_lines():
+    design.show_timeline()
     return sorted((i for i in items() if i.objectName() == "entry" and i.isVisible()), key=lambda i: i.y())
 
 
@@ -363,6 +344,11 @@ check("x the same entry is not added twice",
 set_settings(excluded=["Private Browsing"])
 
 click("deleteButton")
+press(Qt.Key.Key_Escape)
+pump(0.6)
+check("k Escape closes the confirmation and keeps the records",
+      find("confirmDeleteButton") is None and yesterday_file.exists())
+click("deleteButton")
 check("7 Delete asks for confirmation", find("confirmDeleteButton") is not None)
 shot("history-delete")
 click("cancelDeleteButton")
@@ -374,9 +360,11 @@ check("7 confirming deletes the period", not yesterday_file.exists() and timelin
 shot("history-empty")
 
 print("== Settings")
-click("tabSettings")
+design.open_page("settings")
 shot("settings")
+design.reveal("dataPathField")
 check("7 the data location is shown", find("dataPathField").property("text") == str(paths.data_dir()))
+design.reveal("startWithPcSwitch")
 click("startWithPcSwitch")
 entry = integration.autostart_file()
 check("7 Start with PC adds the autostart entry",
@@ -390,19 +378,8 @@ check("7 without a Plasma desktop the widget switch reports why and stays off",
 integration.widget_dir().exists() and shutil.rmtree(integration.widget_dir())
 integration.sync_menu()
 
-click("tabNow")
-click("tabSettings")
-
-
-def scroll_to(name):
-    flickable = anywhere("settingsScroll").property("contentItem")
-    flickable.setProperty("contentY", 0)
-    pump(0.3)
-    item = anywhere(name)
-    top = item.mapToItem(flickable.childItems()[0], QPointF(0, 0)).y()
-    highest = max(0, flickable.property("contentHeight") - flickable.height())
-    flickable.setProperty("contentY", max(0, min(top - flickable.height() / 2, highest)))
-    pump(0.5)
+design.open_page("now")
+design.open_page("settings")
 
 
 def background():
@@ -418,16 +395,19 @@ print("== Theme")
 system_light = THEME == "light"
 check("n1 the window starts with the desktop's colors", (background() > 128) == system_light, str(background()))
 for index, (name, bright) in enumerate((("Light", True), ("Dark", False)), start=1):
+    design.reveal("themeCombo")
     choose("themeCombo", index)
     check(f"n1 {name} applies at once", (background() > 128) == bright and saved_window()["theme"] == name.lower(),
           f"lightness {background()}")
     shot(f"theme-{name.lower()}-settings")
-    click("tabNow")
+    design.open_page("now")
     shot(f"theme-{name.lower()}-now")
-    click("tabHistory")
+    design.open_page("history")
+    design.show_periods()
     click("period_week")
     shot(f"theme-{name.lower()}-history")
-    click("tabSettings")
+    design.open_page("settings")
+design.reveal("themeCombo")
 choose("themeCombo", 0)
 check("n1 System returns to the desktop's colors",
       (background() > 128) == system_light and saved_window()["theme"] == "system", str(background()))
@@ -438,11 +418,12 @@ keys = Pointer()
 CTRL, PLUS, MINUS, ZERO = 29, 13, 12, 11
 frame = window_with("Activity Log")
 keys.move(frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2)
-click("tabNow")
+design.open_page("now")
 
 
 def text_height():
-    return find("stateLabel").height()
+    # A text that the layout shows at every size, named in design.py.
+    return find(design.TEXT_PROBE).height()
 
 
 normal = text_height()
@@ -488,36 +469,47 @@ for level in (1.0, 1.5, 2.0):
     appearance.setZoom(level)
     window.setHeight(480)  # Short enough that both lists need a scroll bar.
     pump(1)
-    click("tabHistory")
+    design.open_page("history")
+    design.show_periods()
     click("period_week")
-    click("expandApp_Browser")
-    for bar, cells_shown in (("totalsBar", {"cellFocused", "cellIdle", "cellBackground"}),
-                             ("timelineBar", {"entryDuration", "deleteEntryButton"})):
+    design.show_totals()
+    # Open apps make the list long enough to scroll in every layout. The buttons
+    # are tested above; here a row may be out of view, so the model is told.
+    for name in ("Browser", "Editor", "Game"):
+        backend.totals.toggle(name)
+    pump(0.8)  # The list takes its new rows in the next frames.
+    for bar, cells_shown in design.SCROLL_BARS:
+        (design.show_totals if bar == "totalsBar" else design.show_timeline)()
         hidden, scrolling = covered(bar, cells_shown)
         check(f"x the {bar.replace('Bar', '')} scroll bar covers nothing at {int(level * 100)}%",
               scrolling and not hidden, f"scrolling={scrolling} {hidden[:2]}")
-    click("expandApp_Browser")
+    for name in ("Browser", "Editor", "Game"):
+        backend.totals.toggle(name)
 window.setHeight(680)
 pump(1)
 
 for level in (0.7, 1.5, 2.0):
     appearance.setZoom(level)
     pump(1)
-    for tab, name in (("tabNow", "now"), ("tabHistory", "history"), ("tabSettings", "settings")):
-        click(tab)
-        if tab == "tabHistory":
+    for name in ("now", "history", "settings"):
+        design.open_page(name)
+        if name == "history":
+            design.show_periods()
             click("period_week")
+            design.show_totals()
             click("expandApp_Browser")
         shot(f"zoom{int(level * 100)}-{name}")
-        if tab == "tabHistory":
+        if name == "history":
             click("expandApp_Browser")
+    design.reveal("zoomCombo")
     check(f"n2 the tabs and buttons stay usable at {int(level * 100)}%",
-          find("tabNow") is not None and find("zoomCombo") is not None)
+          find("zoomCombo") is not None and design.pages_reachable())
+design.reveal("zoomCombo")
 choose("zoomCombo", 3)
 check("n2 the size can be chosen in Settings", appearance.property("zoom") == 1.0 and saved_window()["zoom"] == 1.0)
 
 print("== Idle limit")
-scroll_to("idleCombo")
+design.reveal("idleCombo")
 check("n6 the limit starts at 5 minutes", find("idleCombo").property("currentIndex") == 1)
 choose("idleCombo", 2)
 check("n6 a new limit is saved", config.load()["idleSeconds"] == 600, str(config.load()["idleSeconds"]))
@@ -525,12 +517,12 @@ choose("idleCombo", 1)
 check("n6 and can be changed back", config.load()["idleSeconds"] == 300)
 
 print("== Reminders")
-scroll_to("reminderMatch")
+design.reveal("reminderMatch")
 type_into("reminderMatch", "Game", submit=False)
 click("addReminderButton")
 check("n8 a reminder is added", config.load()["reminders"] == [{"match": "Game", "minutes": 45}],
       str(config.load()["reminders"]))
-scroll_to("reminderMatch")
+design.reveal("reminderMatch")
 click(find("reminderMinutes").property("contentItem"))
 press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
 for character in "10":
@@ -539,15 +531,15 @@ type_into("reminderMatch", "VideoSite", submit=False)
 click("addReminderButton")
 check("n8 a typed limit is used", config.load()["reminders"][-1] == {"match": "VideoSite", "minutes": 10},
       str(config.load()["reminders"]))
-scroll_to("reminderMatch")
+design.reveal("reminderMatch")
 shot("settings-reminders")
 click("removeReminder_0")
 check("n8 a reminder is removed", [r["match"] for r in config.load()["reminders"]] == ["VideoSite"],
       str(config.load()["reminders"]))
-scroll_to("removeReminder_0")
+design.reveal("removeReminder_0")
 click("removeReminder_0")
 check("no screen uses the old wording", not any("No input" in t for t in texts()))
-scroll_to("dayMode_0")
+design.reveal("dayMode_0")
 choose("dayMode_0", 2)
 check("7 a weekday can be set to Off", config.load()["days"][0]["mode"] == "off", str(config.load()["days"][0]))
 choose("dayMode_0", 1)
@@ -565,18 +557,13 @@ shot("settings-hours")
 choose("dayMode_0", 0)
 check("7 a weekday returns to All day", config.load()["days"][0]["mode"] == "all")
 check("7 other weekdays were not changed", all(d["mode"] == "all" for d in config.load()["days"]))
+design.reveal("dayStartField")
 type_into("dayStartField", "05:30")
 check("7 the day start is saved", config.load()["dayStart"] == "05:30")
 type_into("dayStartField", "04:00")
 
 
-def scroll_to_end():
-    flickable = anywhere("settingsScroll").property("contentItem")
-    flickable.setProperty("contentY", flickable.property("contentHeight") - flickable.height())
-    pump(0.5)
-
-
-scroll_to_end()
+design.reveal_auto_delete()
 old_file = store.day_path(paths.data_dir(), old_month)
 choose("autoDeleteCombo", 2)
 check("7 turning on auto-delete asks first", find("confirmAutoDeleteButton") is not None and old_file.exists())
@@ -586,21 +573,43 @@ check("7 confirming applies auto-delete",
       config.load()["autoDeleteDays"] == 30 and wait_for(lambda: not old_file.exists(), 5))
 choose("autoDeleteCombo", 0)
 check("7 auto-delete can be turned off", config.load()["autoDeleteDays"] == 0)
-scroll_to_end()
+design.reveal_excluded()
 type_into("excludedField", "diary")
 check("7 an excluded title is added", config.load()["excluded"] == ["Private Browsing", "diary"],
       str(config.load()["excluded"]))
-scroll_to_end()
+design.reveal_excluded()
 shot("settings-bottom")
-click("removeExcluded_1")
+click("removeExcluded_0")
 check("7 an excluded title is removed", config.load()["excluded"] == ["Private Browsing"])
-scroll_to_end()
+design.reveal_excluded()
 type_into("excludedField", "notes", submit=False)
 click("addExcludedButton")
 check("7 the Add button adds an entry", "notes" in config.load()["excluded"])
-scroll_to_end()
-click("removeExcluded_1")
-scroll_to_end()
+design.reveal_excluded()
+click("removeExcluded_0")
+design.reveal_excluded()
+
+print("== Private windows switch")
+design.reveal("privateSwitch")
+check("p private windows are excluded by default",
+      find("privateSwitch").property("checked") and config.load()["excluded"] == ["Private Browsing"])
+check("p an entry that never matched says so", label("privateState") == "Not matched yet", label("privateState"))
+shot("settings-private")
+design.reveal_excluded()
+check("p the list holds only added entries, so the switch has no Remove button",
+      find("removeExcluded_0") is None and anywhere("removeExcluded_0") is None)
+type_into("excludedField", "diary")
+design.reveal("privateSwitch")
+click("privateSwitch")
+check("p switching it off removes only that exclusion", config.load()["excluded"] == ["diary"]
+      and not find("privateSwitch").property("checked"), str(config.load()["excluded"]))
+shot("settings-private-off")
+click("privateSwitch")
+check("p switching it on adds the exclusion again, first", config.load()["excluded"] == ["Private Browsing", "diary"]
+      and find("privateSwitch").property("checked"), str(config.load()["excluded"]))
+design.reveal_excluded()
+click("removeExcluded_0")
+design.reveal_excluded()
 
 print("== Choosing what to exclude")
 
@@ -638,7 +647,6 @@ def excluded_state(index):
     return item.property("text") if item else None
 
 
-check("x an entry that never matched says so", excluded_state(0) == "Not matched yet", excluded_state(0))
 click("excludedFieldOpen")
 offered = shown_choices()
 check("x the list offers apps and recent titles", "Game" in offered and "Editor" in offered
@@ -670,33 +678,34 @@ pump(1)
 check("x Enter then adds it", config.load()["excluded"] == ["Private Browsing", "Space Quest, level 12"],
       str(config.load()["excluded"]))
 check("x an entry that matches an open window is marked In use now",
-      wait_for(lambda: excluded_state(1) == "In use now", 8), excluded_state(1))
-dot = find("excludedDot_1").property("color")
+      wait_for(lambda: excluded_state(0) == "In use now", 8), excluded_state(0))
+dot = find("excludedDot_0").property("color")
 check("x its mark is green", dot.green() > dot.red() and dot.green() > dot.blue(), dot.name())
 click("excludedFieldOpen")
 click(choice("Editor"))
 check("x a click chooses an entry", find("excludedFieldInput").property("text") == "Editor" and not choices())
 click("addExcludedButton")
 check("x the chosen app is added and in use", config.load()["excluded"][-1] == "Editor"
-      and wait_for(lambda: excluded_state(2) == "In use now", 8), f"{config.load()['excluded']} {excluded_state(2)}")
-scroll_to_end()
+      and wait_for(lambda: excluded_state(1) == "In use now", 8), f"{config.load()['excluded']} {excluded_state(1)}")
+design.reveal_excluded()
 shot("settings-exclusion-active")
 game.close()
 check("x after the window closes the entry says when it last matched",
-      wait_for(lambda: (excluded_state(1) or "").startswith("Last matched "), 20), excluded_state(1))
+      wait_for(lambda: (excluded_state(0) or "").startswith("Last matched "), 20), excluded_state(0))
 shot("settings-exclusion-last")
-click("removeExcluded_2")
 click("removeExcluded_1")
+click("removeExcluded_0")
 check("x entries can be removed", config.load()["excluded"] == ["Private Browsing"])
-scroll_to("reminderMatch")
+design.reveal("reminderMatch")
 click("reminderMatchOpen")
 click(choice("Chat"))
 check("x reminders offer the same choices", find("reminderMatchInput").property("text") == "Chat"
       and (label("reminderPreview") or "").startswith("Matches app Chat"), label("reminderPreview"))
 shot("settings-reminder-picker")
 type_into("reminderMatch", "", submit=False)
-scroll_to_end()
+design.reveal_excluded()
 before = {w["title"] for w in windows()}
+design.reveal("openFolderButton")
 click("openFolderButton")
 opened = wait_for(lambda: [w for w in windows() if w["title"] not in before], 20)
 check("7 Open folder opens the data location", opened and "activity-log" in opened[0]["title"],
@@ -706,7 +715,7 @@ for item in opened or []:
 
 print("== Recorder not running")
 window.requestActivate()
-click("tabNow")
+design.open_page("now")
 stop_recorder()
 pump(2)
 check("7 a stopped recorder is reported", label("stateLabel") == "Recorder not running"
@@ -714,6 +723,19 @@ check("7 a stopped recorder is reported", label("stateLabel") == "Recorder not r
 shot("now-stopped")
 click("startButton")
 check("7 Start recorder starts it", wait_for(client.running, 20) and wait_for(lambda: label("stateLabel") == "Recording", 10))
+
+print("== Today's summary")
+stop_recorder()  # The records stand still while they are compared.
+design.open_page("history")
+design.select_period("today")
+pump(0.8)
+in_history = label("totalLabel").removeprefix("Total ").split(" · ")[0]
+design.open_page("now")
+pump(1)
+check("t the first page shows the same total for today as History",
+      in_history != "0s" and (label("todayTotal") or "").split(" · ")[0] == in_history,
+      f"first page {label('todayTotal')!r}, History {in_history!r}")
+design.extra_checks(check, backend)
 
 check("the window reported no layout or script warnings", not screen_warnings,
       f"{len(screen_warnings)}: " + " | ".join(sorted(set(screen_warnings))[:4]))
