@@ -22,7 +22,7 @@ def assign(previous, ranked, slots=SLOTS):
             result[app] = slot
     free = [slot for slot in range(slots) if slot not in result.values()]
     # Slots of apps that are no longer among the most used go last.
-    taken = set(previous.values())
+    taken = {slot for slot in previous.values() if isinstance(slot, int)}
     free.sort(key=lambda slot: (slot in taken, slot))
     for app in wanted:
         if app not in result:

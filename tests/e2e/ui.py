@@ -344,6 +344,11 @@ check("x the same entry is not added twice",
 set_settings(excluded=["Private Browsing"])
 
 click("deleteButton")
+press(Qt.Key.Key_Escape)
+pump(0.6)
+check("k Escape closes the confirmation and keeps the records",
+      find("confirmDeleteButton") is None and yesterday_file.exists())
+click("deleteButton")
 check("7 Delete asks for confirmation", find("confirmDeleteButton") is not None)
 shot("history-delete")
 click("cancelDeleteButton")

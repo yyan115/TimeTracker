@@ -23,7 +23,7 @@ from .engine import DESKTOP
 QML = Path(__file__).parent / "qml"
 ICON = Path(__file__).parent / "icon.svg"
 COLOR_DAYS = 30  # Records that decide which apps get a chart color.
-COLOR_SECONDS = 600.0
+COLOR_SECONDS = 60.0
 TODAY_APPS = 8
 
 
@@ -249,7 +249,8 @@ class Backend(QObject):
                                   f"{history.format_duration(s['seconds'])}" + ("" if s["input"] else " · Idle")}
                          for s in stretches],
         })
-        longest = history.longest_stretch(stretches)
+        # The bare desktop is not something time was spent in.
+        longest = history.longest_stretch([s for s in stretches if s["app"] != DESKTOP])
         if longest:
             result["longest"] = {"app": longest["app"], "text": history.format_duration(longest["seconds"]),
                                  "range": f"{clock(longest['at'])} to {clock(longest['at'] + longest['seconds'])}"}

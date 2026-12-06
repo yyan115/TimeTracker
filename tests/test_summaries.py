@@ -109,6 +109,9 @@ class ColorTests(support.TemporaryHome):
         result = appcolors.assign(previous, [f"app{i}" for i in range(1, 8)] + ["new"])
         self.assertEqual(result["new"], 0)
 
+    def test_a_saved_value_that_is_a_list_does_not_stop_the_window(self):
+        self.assertEqual(appcolors.assign({"A": [1], "B": {"x": 1}}, ["A", "B"]), {"A": 0, "B": 1})
+
     def test_damaged_saved_colors_are_ignored(self):
         self.assertEqual(appcolors.assign({"A": "x", "B": 99, "C": 0, "D": 0}, ["A", "B", "C", "D"]),
                          {"C": 0, "A": 1, "B": 2, "D": 3})
@@ -128,6 +131,15 @@ class IconTests(support.TemporaryHome):
         self.assertEqual(icons.icon("Editor Pro"), "accessories-text-editor")
         self.assertEqual(icons.icon("Plain"), appicons.FALLBACK)
         self.assertEqual(icons.icon("Activity Log"), "own.svg")
+
+
+class DayPictureTests(support.TemporaryHome):
+    def test_the_bare_desktop_is_never_the_longest_stretch(self):
+        from activitylog import app
+        rows = [row(TODAY, 9, 0, 3600, "Desktop"), row(TODAY, 10, 0, 60, "Editor")]
+        picture = app.Backend()._day_picture(rows, TODAY)
+        self.assertEqual(picture["longest"]["app"], "Editor")
+        self.assertEqual([s["app"] for s in picture["segments"]], ["Desktop", "Editor"])
 
 
 class PreviewTests(support.TemporaryHome):
