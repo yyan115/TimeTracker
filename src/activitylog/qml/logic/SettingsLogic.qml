@@ -35,6 +35,8 @@ QtObject {
     readonly property var deleteLabels: ["Forever", "7 days", "30 days", "90 days", "1 year"]
     readonly property var idleChoices: [180, 300, 600, 900, 1800]
     readonly property var idleLabels: ["3 minutes", "5 minutes", "10 minutes", "15 minutes", "30 minutes"]
+    readonly property var awayChoices: [0, 1800, 3600, 7200, 14400]
+    readonly property var awayLabels: ["Never", "30 minutes", "1 hour", "2 hours", "4 hours"]
     readonly property var themeKeys: ["system", "light", "dark"]
     readonly property var themeLabels: ["System", "Light", "Dark"]
     readonly property var designKeys: ["a", "b", "c"]
@@ -47,13 +49,15 @@ QtObject {
         launch: "Launch at login",
         launchNote: "Starts the recorder when you sign in",
         widget: "Desktop widget",
-        widgetNote: "Shows the recording status at the top right of the rightmost screen",
+        widgetNote: "Shows the recording status. Placed at the top right of the rightmost screen, and it can be moved afterwards.",
         previewNote: "Not available in a preview",
         dayStart: "Start of day",
         dayStartNote: "Activity before this time counts toward the previous day",
         idle: "Mark as idle after",
         idleNote: "No mouse or keyboard input for this long",
-        reminders: "A notification appears when an app, or a window title with the word, has been in front for the set time. Each reminder appears once a day, and idle time counts.",
+        away: "Mark as away after",
+        awayNote: "Time without input for this long counts as away and is credited to no app",
+        reminders: "A notification appears when an app, or a window title with the word, has been in front for the set time. Each reminder appears once a day. Idle time counts and time away does not.",
         data: "Data",
         deleteOld: "Keep records for",
         deleteOldNote: "Older records are deleted automatically",
@@ -170,6 +174,14 @@ QtObject {
 
     function setIdle(index) {
         change(function (next) { next.idleSeconds = idleChoices[index]; });
+    }
+
+    function awayText(seconds) {
+        return seconds % 3600 === 0 ? seconds / 3600 + " hours" : seconds / 60 + " minutes";
+    }
+
+    function setAway(index) {
+        change(function (next) { next.awaySeconds = awayChoices[index]; });
     }
 
     function chooseAutoDelete(index) {

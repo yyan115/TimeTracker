@@ -4,6 +4,8 @@ import org.kde.kirigami as Kirigami
 
 // Marks time without mouse or keyboard input.
 Rectangle {
+    property string text: "Idle"
+
     implicitWidth: label.implicitWidth + Kirigami.Units.smallSpacing * 3
     implicitHeight: label.implicitHeight
     radius: height / 2
@@ -12,6 +14,6 @@ Rectangle {
     Label {
         id: label
         anchors.centerIn: parent
-        text: "Idle"
+        text: parent.text
     }
 }

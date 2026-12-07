@@ -186,3 +186,7 @@ def extra_checks(check, backend):
         show_section(section)
         pump(0.5)
         check(f"d the {section} link scrolls to its settings", _in_view(control))
+
+
+def away_checks(check, backend, day):
+    """The marks, zoom and divider exist in design B only."""

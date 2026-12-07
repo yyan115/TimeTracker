@@ -546,6 +546,7 @@ Item {
                             required property string title
                             required property string duration
                             required property bool idle
+                            required property bool away
                             required property string also
                             required property string stamp
                             required property string icon
@@ -646,7 +647,7 @@ Item {
                                         }
                                     }
                                 }
-                                IdleBadge { visible: line.idle }
+                                IdleBadge { visible: line.idle; text: line.away ? "Away" : "Idle" }
                                 KText {
                                     objectName: "entryDuration"
                                     Layout.preferredWidth: timelineCard.durationColumn

@@ -94,6 +94,7 @@ Item {
                     y: chart.level(below + modelData.seconds)
                     height: Math.max(0, chart.level(below) - y - (index > 0 ? 1 : 0))
                     color: Theme.seriesColor(modelData.slot)
+                    opacity: modelData.idle ? 0.38 : 1
                     topLeftRadius: last ? Math.min(4, width / 2) : 0
                     topRightRadius: topLeftRadius
                 }
@@ -157,6 +158,13 @@ Item {
             KText {
                 text: card.day ? card.day.title + " · " + card.day.totalText : ""
                 font.bold: true
+                font.pointSize: Theme.size * 0.9
+            }
+            KText {
+                objectName: "chartDayDetail"
+                visible: card.day !== null && (card.day.idle > 0 || card.day.away > 0)
+                text: card.day ? "Idle " + card.day.idleText + (card.day.away > 0 ? " · Away " + card.day.awayText : "") : ""
+                color: Theme.muted
                 font.pointSize: Theme.size * 0.9
             }
             Repeater {

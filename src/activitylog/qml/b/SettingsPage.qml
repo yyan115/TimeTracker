@@ -239,6 +239,25 @@ Item {
                             }
                         }
                     }
+                    Divider {}
+                    SettingRow {
+                        title: page.logic.words.away
+                        note: page.logic.words.awayNote
+                        narrow: page.narrow
+                        KSelect {
+                            objectName: "awayCombo"
+                            Layout.preferredWidth: page.unit * 10
+                            model: page.logic.awayLabels
+                            currentIndex: page.values ? page.logic.awayChoices.indexOf(page.values.awaySeconds) : 2
+                            displayText: currentIndex < 0 && page.values ? page.logic.awayText(page.values.awaySeconds) : currentText
+                            onActivated: function (index) {
+                                page.logic.setAway(index);
+                                currentIndex = Qt.binding(function () {
+                                    return page.values ? page.logic.awayChoices.indexOf(page.values.awaySeconds) : 2;
+                                });
+                            }
+                        }
+                    }
                 }
 
                 Section {

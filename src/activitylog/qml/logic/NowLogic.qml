@@ -6,8 +6,9 @@ QtObject {
 
     property var status: ({ state: "stopped", paused: false, current: null, problem: "" })
     property var windows: ({ focused: null, others: [] })
-    property var today: ({ date: "", total: "0s", totalSeconds: 0, idle: "0s", count: 0, apps: [], legend: [],
-                           picture: { segments: [], ticks: [], from: 0, to: 0, longest: null } })
+    property var today: ({ date: "", total: "0s", totalSeconds: 0, idle: "0s", away: "0s", awaySeconds: 0, count: 0,
+                           apps: [], legend: [],
+                           picture: { segments: [], ticks: [], from: 0, to: 0, longest: null, begins: 0, marks: [] } })
 
     readonly property string state_: status.state || "stopped"
     readonly property var stateLabels: ({
@@ -40,6 +41,17 @@ QtObject {
         if (JSON.stringify(next) !== JSON.stringify(today)) {
             today = next;
         }
+    }
+
+    // Marks a time range as present or away, or takes a mark away again.
+    function mark(start, end, kind) {
+        backend.addMark(start, end, kind);
+        refreshToday();
+    }
+
+    function unmark(start, end, kind) {
+        backend.removeMark(start, end, kind);
+        refreshToday();
     }
 
     function togglePause() {

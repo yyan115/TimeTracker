@@ -8,8 +8,9 @@ QtObject {
     property string periodLabel: "Today"
     property string search: ""
     property var expanded: []
-    property var summary: ({ count: 0, total: "0s", idle: "0s", totalSeconds: 0, apps: 0, single: true, legend: [],
-                             picture: { segments: [], ticks: [], from: 0, to: 0, longest: null },
+    property var summary: ({ count: 0, total: "0s", idle: "0s", away: "0s", awaySeconds: 0, totalSeconds: 0, apps: 0,
+                             single: true, legend: [],
+                             picture: { segments: [], ticks: [], from: 0, to: 0, longest: null, begins: 0, marks: [] },
                              chart: { days: [], highest: 0 } })
     property string message: ""
     // The timeline entry that a delete or exclude request refers to.
@@ -78,6 +79,17 @@ QtObject {
         if (expanded.indexOf(month) < 0) {
             toggle(month);
         }
+    }
+
+    // Marks a time range as present or away, or takes a mark away again.
+    function mark(start, end, kind) {
+        message = backend.addMark(start, end, kind).message;
+        load();
+    }
+
+    function unmark(start, end, kind) {
+        message = backend.removeMark(start, end, kind).message;
+        load();
     }
 
     function exportName() {

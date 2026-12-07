@@ -5,7 +5,8 @@ Each design has its own copy of this file. It only opens pages and scrolls.
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 
-from lib import pump
+from activitylog import marks
+from lib import paths, pump
 import uikit
 from uikit import anywhere, click, find, label, press, scroll_into_view, scroll_to_end
 
@@ -188,3 +189,168 @@ def extra_checks(check, backend):
     middle = button.mapToScene(QPointF(button.width() / 2, 0)).x()
     check("d the recording state is centered over its button", abs((left + right) / 2 - middle) <= 1.5,
           f"state {(left + right) / 2:.1f}, button {middle:.1f}")
+
+
+def _drag(strip, start, end):
+    """Drags across the day bar from one second after the first stretch to another. Times are seconds in the day."""
+    picture = _value(strip, "picture")
+    window = uikit.window
+    span = picture["to"] - picture["from"]
+    y = strip.property("barHeight") / 2
+    first = strip.mapToScene(QPointF((start - picture["from"]) / span * strip.width(), y)).toPoint()
+    last = strip.mapToScene(QPointF((end - picture["from"]) / span * strip.width(), y)).toPoint()
+    QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, first)
+    for step in range(1, 9):
+        QTest.mouseMove(window, first + (last - first) * step / 8)
+        pump(0.05)
+    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, last)
+    pump(0.7)
+
+
+def _totals_line():
+    return label("totalLabel")
+
+
+def away_checks(check, backend, day):
+    """Away time, marks, zoom and the away limit, on a day that has a run of two hours without input.
+
+    The day holds 30 minutes with input, 2 hours without input (away), 20 minutes with input,
+    40 minutes without input (idle) and 10 minutes with input. It starts at 09:00.
+    """
+    window = uikit.window
+    root = paths.data_dir()
+    open_page("history")
+    month = f"month:{day:%Y-%m}"
+    if find("expand_" + month) is not None and find(f"period_day:{day.isoformat()}") is None:
+        click("expand_" + month)
+    click(f"period_day:{day.isoformat()}")
+    pump(0.8)
+    check("a the day is shown", label("periodHeading") == f"{day:%a} {day.day} {day:%b %Y}", label("periodHeading"))
+    check("a time without input over an hour is counted apart as away",
+          _totals_line() == "Total 1h 40m · Idle 40m 00s · Away 2h 00m", _totals_line())
+    picture = _value(find("dayStrip"), "picture")
+    check("a the bar shows the run as away and the shorter one as idle",
+          [s["state"] for s in picture["segments"]] == ["active", "away", "active", "idle", "active"],
+          str([s["state"] for s in picture["segments"]]))
+    note = label("chartNote") or ""
+    check("a the note names faded and outlined time and the drag",
+          "Faded time has no input." in note and "Outlined time is away." in note and "Drag across the bar" in note, note)
+    entries = sorted((i for i in uikit.items() if i.objectName() == "entry" and i.isVisible()), key=lambda i: i.y())
+    check("a the timeline lists the away entry with an Away badge",
+          any(_value(e, "away") for e in [i for i in uikit.items() if i.objectName() == "entry"]), str(len(entries)))
+
+    begins = picture["begins"]
+    clock = 9 * 3600 - 4 * 3600  # 09:00, seconds after the start of the day at 04:00.
+    # Marks the middle of the away run as present.
+    _drag(find("dayStrip"), clock + 40 * 60, clock + 140 * 60)
+    check("a dragging across the bar offers zoom and the two marks",
+          all(find(name) is not None for name in ("zoomMenuItem", "hereMenuItem", "awayMenuItem")))
+    click("hereMenuItem")
+    pump(0.8)
+    saved = marks.load(root)
+    check("a I was here saves one mark in a file only the user can read",
+          len(saved) == 1 and saved[0].kind == "here" and oct(paths.data_dir().joinpath("marks.csv").stat().st_mode & 0o777) == "0o600",
+          str(saved))
+    length = saved[0].end - saved[0].start if saved else 0
+    check("a the mark covers what was dragged, to whole minutes",
+          saved and saved[0].start % 60 == 0 and saved[0].end % 60 == 0 and 95 * 60 <= length <= 105 * 60, str(saved))
+    away_left = 7200 - length
+    expected = (f"Total {_text(6000 + length)} · Idle 40m 00s · Away {_text(away_left)}")
+    check("a the marked time counts as active and leaves the away time", _totals_line() == expected,
+          f"{_totals_line()!r}, wanted {expected!r}")
+    check("a the mark is drawn under the bar",
+          sum(1 for i in uikit.items() if i.objectName() == "dayMark" and i.isVisible()) == 1)
+
+    # Removes it with a right click on the mark.
+    strip = find("dayStrip")
+    picture = _value(strip, "picture")
+    span = picture["to"] - picture["from"]
+    middle = (clock + 90 * 60 - picture["from"]) / span * strip.width()
+    lane = strip.property("barHeight") + strip.property("laneGap") + strip.property("lane") / 2
+    QTest.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier,
+                     strip.mapToScene(QPointF(middle, lane)).toPoint())
+    pump(0.7)
+    check("a a right click on a mark offers to remove it", find("removeMarkMenuItem") is not None)
+    click("removeMarkMenuItem")
+    pump(0.8)
+    check("a removing the mark restores the totals", not marks.load(root)
+          and _totals_line() == "Total 1h 40m · Idle 40m 00s · Away 2h 00m", _totals_line())
+
+    # Marks active time as away.
+    _drag(find("dayStrip"), clock + 5 * 60, clock + 25 * 60)
+    click("awayMenuItem")
+    pump(0.8)
+    saved = marks.load(root)
+    away_marked = saved[0].end - saved[0].start if saved else 0
+    check("a I was away takes active time out of the total",
+          saved and saved[0].kind == "away" and _totals_line()
+          == f"Total {_text(6000 - away_marked)} · Idle 40m 00s · Away {_text(7200 + away_marked)}", _totals_line())
+    strip = find("dayStrip")
+    QTest.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier,
+                     strip.mapToScene(QPointF((clock + 15 * 60 - picture["from"]) / span * strip.width(), lane)).toPoint())
+    pump(0.6)
+    click("removeMarkMenuItem")
+    pump(0.8)
+    check("a that mark is removed too", not marks.load(root), str(marks.load(root)))
+
+    # Zoom.
+    check("a the whole day is shown at first", find("zoomResetButton") is None)
+    _drag(find("dayStrip"), clock + 40 * 60, clock + 80 * 60)
+    click("zoomMenuItem")
+    pump(0.8)
+    zoom = label("zoomRange") or ""
+    check("a zooming in shows the range and a way back",
+          zoom.startswith("Zoomed to 09:") and find("zoomResetButton") is not None, zoom)
+    labels = [t["label"] for t in _value(find("dayStrip"), "ticks")]
+    check("a the labels follow the zoomed range",
+          len(labels) >= 3 and all(text[:2] in ("09", "10") for text in labels), str(labels))
+    click("zoomResetButton")
+    pump(0.6)
+    check("a Whole day shows the whole day again", find("zoomResetButton") is None and not label("zoomRange"))
+
+    # The limit is a setting.
+    open_page("settings")
+    choose = _choose("awayCombo", 0)  # Never
+    check("a the away limit can be switched off", choose)
+    open_page("history")
+    click(f"period_day:{day.isoformat()}")
+    pump(0.8)
+    check("a without a limit nothing is away", _totals_line() == "Total 3h 40m · Idle 2h 40m",
+          _totals_line())
+    open_page("settings")
+    _choose("awayCombo", 2)  # 1 hour
+    open_page("history")
+    click(f"period_day:{day.isoformat()}")
+    pump(0.8)
+    check("a the default limit counts the run as away again", _totals_line().endswith("Away 2h 00m"), _totals_line())
+
+    # The week chart splits idle time from active time and leaves out away time.
+    chart = backend.loadHistory("week", "")["chart"]
+    parts = [p for column in chart["days"] for p in column["parts"]]
+    check("a the chart has faded parts for idle time and counts no away time",
+          any(p["idle"] for p in parts) and any(column["away"] > 0 for column in chart["days"]),
+          str(parts[:3]))
+
+
+def _text(seconds):
+    from activitylog import history
+    return history.format_duration(seconds)
+
+
+def _choose(name, index):
+    """Picks an entry of a combo box in Settings. Returns whether the box was found."""
+    scroll_into_view(name)
+    combo = find(name)
+    if combo is None:
+        return False
+    model = combo.property("model")
+    wanted = (model.toVariant() if hasattr(model, "toVariant") else model)[index]
+    click(combo)
+    pump(0.5)
+    entries = [i for i in uikit.items() if i.isVisible() and i.property("text") == wanted
+               and (i.objectName() == "option" or "ItemDelegate" in i.metaObject().className())]
+    if not entries:
+        return False
+    click(entries[-1])
+    pump(1)
+    return True

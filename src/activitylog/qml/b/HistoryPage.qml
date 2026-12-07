@@ -115,6 +115,7 @@ Item {
             objectName: "totalLabel"
             Layout.fillWidth: true
             text: "Total " + page.summary.total + " · Idle " + page.summary.idle
+                  + (page.summary.awaySeconds > 0 ? " · Away " + page.summary.away : "")
             color: Theme.muted
             wrapMode: Text.Wrap
         }
@@ -134,13 +135,15 @@ Item {
             Layout.fillWidth: true
             visible: page.chartShown
             title: page.summary.single ? "Day" : "Focused time per day"
-            detail: page.summary.single ? "Idle shown faded" : ""
             spacing: Theme.gap
 
             DayStrip {
+                id: historyStrip
                 Layout.fillWidth: true
                 visible: page.summary.single
                 picture: page.summary.picture
+                onMarkRequested: function (start, end, kind) { page.logic.mark(start, end, kind); }
+                onMarkRemoved: function (start, end, kind) { page.logic.unmark(start, end, kind); }
             }
             ColumnChart {
                 Layout.fillWidth: true
@@ -152,6 +155,14 @@ Item {
             Legend {
                 Layout.fillWidth: true
                 entries: page.summary.legend
+            }
+            KText {
+                objectName: "chartNote"
+                Layout.fillWidth: true
+                text: page.summary.single ? historyStrip.note : "Faded parts of a column are idle time. Time away is left out."
+                color: Theme.muted
+                font.pointSize: Theme.size * 0.9
+                wrapMode: Text.Wrap
             }
         }
 
@@ -448,6 +459,7 @@ Item {
                             required property string title
                             required property string duration
                             required property bool idle
+                            required property bool away
                             required property string also
                             required property string stamp
                             required property string icon
@@ -548,7 +560,7 @@ Item {
                                         }
                                     }
                                 }
-                                IdleBadge { visible: line.idle }
+                                IdleBadge { visible: line.idle; text: line.away ? "Away" : "Idle" }
                                 KText {
                                     objectName: "entryDuration"
                                     Layout.preferredWidth: timelineCard.durationColumn

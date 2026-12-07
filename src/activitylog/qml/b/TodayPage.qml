@@ -106,14 +106,19 @@ Flickable {
         KCard {
             Layout.fillWidth: true
             title: "Day"
-            detail: page.today.totalSeconds > 0 ? page.today.total + " · Idle " + page.today.idle : ""
+            detail: page.today.totalSeconds > 0
+                ? page.today.total + " · Idle " + page.today.idle + (page.today.awaySeconds > 0 ? " · Away " + page.today.away : "")
+                : ""
             detailName: "todayTotal"
             spacing: Theme.gap
 
             DayStrip {
+                id: dayStrip
                 Layout.fillWidth: true
                 visible: page.today.picture.segments.length > 0
                 picture: page.today.picture
+                onMarkRequested: function (start, end, kind) { page.logic.mark(start, end, kind); }
+                onMarkRemoved: function (start, end, kind) { page.logic.unmark(start, end, kind); }
             }
             Legend {
                 Layout.fillWidth: true
@@ -121,11 +126,13 @@ Flickable {
                 entries: page.today.legend
             }
             KText {
+                objectName: "dayNote"
                 Layout.fillWidth: true
-                visible: page.today.picture.segments.some(function (s) { return !s.input; })
-                text: "Time without input is faded."
+                visible: page.today.picture.segments.length > 0
+                text: dayStrip.note
                 color: Theme.muted
                 font.pointSize: Theme.size * 0.9
+                wrapMode: Text.Wrap
             }
             KText {
                 visible: page.today.picture.segments.length === 0

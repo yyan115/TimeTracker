@@ -170,3 +170,7 @@ def extra_checks(check, backend):
           and find("period_week") is None, label("periodHeading"))
     window.setProperty("width", size)
     pump(1)
+
+
+def away_checks(check, backend, day):
+    """The marks, zoom and divider exist in design B only."""

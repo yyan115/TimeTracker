@@ -270,7 +270,7 @@ pump(1)
 lines = target.read_text().splitlines() if target.exists() else []
 check("n5 the suggested file name carries the date", target.exists(), str(sorted(p.name for p in documents.iterdir())))
 check("7 export writes the period to one CSV file",
-      len(lines) == len(SAMPLE) + 1 and lines[0] == "Start,End,Seconds,App,Title,Also open,Input", f"{len(lines)} lines")
+      len(lines) == len(SAMPLE) + 1 and lines[0] == "Start,End,Seconds,App,Title,Also open,Input,State", f"{len(lines)} lines")
 check("7 the result of the export is reported", (label("historyMessage") or "").startswith("Exported 6 rows"),
       label("historyMessage"))
 window.requestActivate()
@@ -362,6 +362,18 @@ click("confirmDeleteButton")
 check("7 confirming deletes the period", not yesterday_file.exists() and timeline.rowCount() == 0
       and label("emptyLabel") == "No records", label("historyMessage"))
 shot("history-empty")
+
+print("== Away, marks and zoom")
+AWAY_SAMPLE = [
+    ("Editor", "Quarterly report.odt — Editor", 30, [], True),
+    ("Terminal", "Lesson recording", 120, [], False),
+    ("Editor", "Quarterly report.odt — Editor", 20, [], True),
+    ("Browser", "How to cook rice — Video — Browser", 40, [], False),
+    ("Game", "Space Quest, level 12", 10, [], True),
+]
+away_day = base - timedelta(days=2)
+seed(away_day, AWAY_SAMPLE)
+design.away_checks(check, backend, away_day)
 
 print("== Settings")
 design.open_page("settings")

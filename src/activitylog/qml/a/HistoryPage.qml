@@ -371,6 +371,7 @@ ColumnLayout {
                         required property string title
                         required property string duration
                         required property bool idle
+                        required property bool away
                         required property string also
                         required property string stamp
                         required property string icon
@@ -443,7 +444,7 @@ ColumnLayout {
                                     elide: Text.ElideRight
                                     textFormat: Text.PlainText
                                 }
-                                IdleBadge { visible: line.idle }
+                                IdleBadge { visible: line.idle; text: line.away ? "Away" : "Idle" }
                                 Label {
                                     objectName: "entryDuration"
                                     Layout.preferredWidth: timelineCard.durationColumn
