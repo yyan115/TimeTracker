@@ -104,7 +104,7 @@ The window has three layouts, `qml/a`, `qml/b` and `qml/c`. The dashboard, `b`, 
 ```sh
 ./build.sh                                              # build/activity-log.appimage
 python3 -m unittest discover -s tests -t tests          # unit tests
-./tests/run-all.sh                                      # build and every test, about an hour
+./tests/run-all.sh                                      # build and every test
 python3 tests/e2e/session.py tests/e2e/ui.py            # the window, in a hidden desktop
 python3 tests/e2e/session.py tests/e2e/widget.py --outputs 3
 python3 tests/e2e/session.py tests/e2e/layout.py --width 3440 --height 1920 --timeout 1800
