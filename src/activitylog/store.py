@@ -51,11 +51,11 @@ def _line(fields):
     return buffer.getvalue().encode("utf-8", "replace")
 
 
-def header():
-    return _line(COLUMNS)
+def header(extra=()):
+    return _line(COLUMNS + tuple(extra))
 
 
-def encode(row):
+def encode(row, extra=()):
     return _line((
         datetime.fromtimestamp(row.start).strftime(TIME_FORMAT),
         datetime.fromtimestamp(row.end).strftime(TIME_FORMAT),
@@ -64,6 +64,7 @@ def encode(row):
         _guard(row.title),
         _guard(ALSO_SEPARATOR.join(row.also)),
         "Yes" if row.input else "No",
+        *extra,
     ))
 
 

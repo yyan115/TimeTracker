@@ -1,4 +1,5 @@
 """The background recorder. The only process that writes records."""
+from dataclasses import replace
 from datetime import datetime, timedelta
 import json
 import os
@@ -10,8 +11,8 @@ import time
 from PySide6.QtCore import ClassInfo, QCoreApplication, QObject, QProcess, QSocketNotifier, QTimer, SLOT, Slot
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
-from . import (APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, VERSION, config, history, integration, paths,
-               reminders, schedule, store, titles, wayland)
+from . import (APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, VERSION, config, history, integration, marks,
+               paths, reminders, schedule, states, store, titles, wayland)
 from .appnames import AppNames
 from .engine import DESKTOP, Engine, Window
 
@@ -29,47 +30,48 @@ MATCH_SAVE_SECONDS = 30.0
 
 
 class Totals:
-    """Focused seconds per app, and per app and title, for one day."""
+    """Time credited to each app and entry on a day.
+
+    The day files are the source. The row being recorded comes from the engine,
+    because the file holds an older copy of it. Time away is credited to no app.
+    """
 
     def __init__(self, root):
         self.root = root
-        self.day = None
-        self.apps = {}
-        self.entries = {}
         self._previous = None
 
-    def load(self, day):
-        self.day = day
-        self.apps = {}
-        self.entries = {}
-        for row in store.read_day(self.root, day):
-            self.add(day, row)
-        self._previous = None
+    def credit(self, day, view, current=None, now=0):
+        """Seconds credited to each app, and to each (app, title), on a day."""
+        rows = history.read_day(self.root, day)
+        if current is not None:
+            rows = [r for r in rows if r.start != current.start]
+            rows.append(replace(current, end=max(int(now), current.start)))
+        before = history.read_day(self.root, day - timedelta(days=1))
+        apps, entries = {}, {}
+        for piece in states.credited(states.classify(rows, view.away_seconds, view.marks, before=before)):
+            apps[piece.app] = apps.get(piece.app, 0) + piece.seconds
+            entry = (piece.app, piece.title)
+            entries[entry] = entries.get(entry, 0) + piece.seconds
+        return apps, entries
 
-    def add(self, day, row, sign=1):
-        if day == self.day:
-            self.apps[row.app] = self.apps.get(row.app, 0) + sign * row.seconds
-            entry = (row.app, row.title)
-            self.entries[entry] = self.entries.get(entry, 0) + sign * row.seconds
-
-    def latest_before(self, day):
+    def latest_before(self, day, view):
         """Totals of the most recent earlier day with records."""
-        if self._previous is None or self._previous[0] != day:
-            result = (day, None, {})
+        key = (day, view.away_seconds, tuple(view.marks))
+        if self._previous is None or self._previous[0] != key:
+            result = (key, None, {})
             for earlier in reversed(store.list_days(self.root)):
                 if earlier >= day:
                     continue
                 apps = {}
-                for row in store.read_day(self.root, earlier):
-                    apps[row.app] = apps.get(row.app, 0) + row.seconds
+                for piece in states.credited(history.pieces(self.root, earlier, view)):
+                    apps[piece.app] = apps.get(piece.app, 0) + piece.seconds
                 if any(apps.values()):
-                    result = (day, earlier, apps)
+                    result = (key, earlier, apps)
                     break
             self._previous = result
         return self._previous[1], self._previous[2]
 
     def invalidate(self):
-        self.day = None
         self._previous = None
 
 
@@ -84,9 +86,7 @@ class Recorder(QObject):
         self.settings = config.load()
         self.writer = store.Writer(self.data)
         self.totals = Totals(self.data)
-        self.engine = Engine(self.writer, self.settings, paused=config.load_paused(),
-                             on_final=self.totals.add,
-                             on_reopen=lambda day, row: self.totals.add(day, row, -1))
+        self.engine = Engine(self.writer, self.settings, paused=config.load_paused())
         self.names = AppNames()
         self.report = None
         self.raw_report = ""
@@ -329,13 +329,8 @@ class Recorder(QObject):
         if not self.settings["reminders"] or self.engine.state(now) != "recording":
             return
         today = self.today(now)
-        if self.totals.day != today:
-            self.totals.load(today)
-        seconds = dict(self.totals.entries)
-        current = self.engine.current
-        if current is not None and self.engine.day == today:
-            entry = (current.app, current.title)
-            seconds[entry] = seconds.get(entry, 0) + max(0, int(now) - current.start)
+        current = self.engine.current if self.engine.day == today else None
+        _, seconds = self.totals.credit(today, self.view(), current, now)
         state = config.load_state().get("reminded")
         state = state if isinstance(state, dict) and state.get("day") == today.isoformat() else {}
         shown = set(state.get("keys", []))
@@ -357,6 +352,10 @@ class Recorder(QObject):
         else:
             self.problems["notify"] = "Reminders need notify-send, which could not be started."
 
+    def view(self):
+        """The away limit and the marks that decide the state of the records."""
+        return history.View(self.settings["awaySeconds"], marks.load(self.data))
+
     def today(self, now=None):
         return schedule.logical_date(datetime.fromtimestamp(now or time.time()), self.settings["dayStart"])
 
@@ -373,18 +372,15 @@ class Recorder(QObject):
     def status(self, now):
         engine = self.engine
         today = self.today(now)
-        if self.totals.day != today:
-            self.totals.load(today)
         state = engine.state(now)
         if state == "waiting" and "kwin" in self.problems:
             state = "error"
         current = engine.current
-        apps = dict(self.totals.apps)
-        if current is not None and engine.day == today:
-            apps[current.app] = apps.get(current.app, 0) + max(0, int(now) - current.start)
+        view = self.view()
+        apps, _ = self.totals.credit(today, view, current if engine.day == today else None, now)
         top_day = today
         if state != "recording" and not any(apps.values()):
-            earlier, earlier_apps = self.totals.latest_before(today)
+            earlier, earlier_apps = self.totals.latest_before(today, view)
             if earlier:
                 top_day, apps = earlier, earlier_apps
         if top_day == today:

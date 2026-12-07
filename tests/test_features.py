@@ -103,7 +103,7 @@ class HistoryTests(support.TemporaryHome):
         rows = history.load(self.data, "month:2026-11", TODAY)
         self.assertEqual(history.export(rows, target), 6)
         lines = target.read_text().splitlines()
-        self.assertEqual(lines[0], "Start,End,Seconds,App,Title,Also open,Input")
+        self.assertEqual(lines[0], "Start,End,Seconds,App,Title,Also open,Input,State")
         self.assertEqual(len(lines), 7)
 
     def test_expired_days(self):

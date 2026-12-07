@@ -34,7 +34,7 @@ class StripTests(unittest.TestCase):
         self.assertEqual(len(history.segments(rows, self.begins)), 3)
 
     def test_the_longest_stretch_counts_only_time_with_input(self):
-        stretches = [{"app": "A", "seconds": 100, "input": True}, {"app": "B", "seconds": 900, "input": False}]
+        stretches = [{"app": "A", "seconds": 100, "state": "active"}, {"app": "B", "seconds": 900, "state": "idle"}]
         self.assertEqual(history.longest_stretch(stretches)["app"], "A")
         self.assertIsNone(history.longest_stretch([]))
 
@@ -58,11 +58,12 @@ class ChartTests(support.TemporaryHome):
         totals = history.daily_totals(self.data, history.chart_days(self.data, "week", TODAY))
         self.assertEqual([t["total"] for t in totals], [0, 0, 0, 0, 90, 0, 90])
         self.assertEqual(totals[-1]["idle"], 30)
-        self.assertEqual(totals[-1]["apps"], {"Editor": 60, "Game": 30})
+        self.assertEqual(totals[-1]["apps"], {"Editor": 60})
+        self.assertEqual(totals[-1]["idle_apps"], {"Game": 30})
 
     def test_a_search_narrows_the_chart(self):
         totals = history.daily_totals(self.data, [TODAY], "game")
-        self.assertEqual(totals[0]["apps"], {"Game": 30})
+        self.assertEqual((totals[0]["apps"], totals[0]["idle_apps"]), ({}, {"Game": 30}))
 
 
 class CacheTests(support.TemporaryHome):

@@ -21,6 +21,8 @@ def defaults():
         "autoDeleteDays": 0,
         "excluded": [PRIVATE_PHRASE],
         "idleSeconds": 300,
+        # Time without input for this long is away, credited to no app. 0 is never.
+        "awaySeconds": 3600,
         # Each is {"match": app name or title word, "minutes": limit per day}.
         "reminders": [],
     }
@@ -61,6 +63,9 @@ def sanitize(raw):
     # The recorder can revise at most the last two hours of rows.
     if isinstance(idle, (int, float)) and not isinstance(idle, bool) and 1 <= idle <= 3600:
         result["idleSeconds"] = int(idle)
+    away = raw.get("awaySeconds")
+    if isinstance(away, (int, float)) and not isinstance(away, bool) and (away == 0 or 60 <= away <= 86400):
+        result["awaySeconds"] = int(away)
     reminders = raw.get("reminders")
     if isinstance(reminders, list):
         for item in reminders:

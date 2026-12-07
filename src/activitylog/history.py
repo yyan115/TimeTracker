@@ -2,7 +2,10 @@
 from datetime import date, timedelta
 import os
 
-from . import store
+from . import config, marks, states, store
+
+# Shown in place of the app for time without anyone at the computer.
+AWAY_LABEL = "Away"
 
 # Parsed rows of day files, so that a file is read again only after it changed.
 # Past days never change, and the window asks for them often.
@@ -83,35 +86,65 @@ def matches(row, needle):
     return needle in row.app.casefold() or needle in row.title.casefold()
 
 
-def load(root, key, today, search=""):
-    """Rows of a period, oldest first."""
+class View:
+    """What decides the state of a record: the away limit and the marks."""
+
+    def __init__(self, away_seconds=states.DEFAULT_AWAY_SECONDS, marks=()):
+        self.away_seconds = away_seconds
+        self.marks = list(marks)
+
+
+def current_view(root):
+    """The view with the saved away limit and the marks on disk."""
+    return View(config.load()["awaySeconds"], marks.load(root))
+
+
+def pieces(root, day, view=None):
+    """The records of a day as pieces with a state, oldest first."""
+    view = view or current_view(root)
+    return states.day_pieces(root, day, read_day, view.away_seconds, view.marks)
+
+
+def load(root, key, today, search="", view=None):
+    """The pieces of a period, oldest first."""
     needle = search.strip().casefold()
-    rows = []
+    view = view or current_view(root)
+    result = []
     for day in period_days(root, key, today):
-        rows.extend(r for r in read_day(root, day) if r.seconds > 0 and (not needle or matches(r, needle)))
-    return rows
+        result.extend(p for p in pieces(root, day, view) if not needle or matches(p, needle))
+    return result
+
+
+def state_of(row):
+    """The state of a piece. A plain record has input or is idle."""
+    return getattr(row, "state", None) or (states.ACTIVE if row.input else states.IDLE)
 
 
 def summarize(rows, search=""):
     """Totals per app, with the titles inside each app.
 
     `focused` is time in front, `idle` is the part of it without mouse or
-    keyboard input, and `background` is time open behind another app. With a
-    search, background time is not counted because the rows are filtered.
+    keyboard input, and `background` is time open behind another app. Time
+    away is credited to no app and counted apart. With a search, background
+    time is not counted because the rows are filtered.
     """
     apps = {}
-    total = idle = 0
+    total = idle = away = 0
 
     def entry(name):
         return apps.setdefault(name, {"app": name, "focused": 0, "idle": 0, "background": 0, "titles": {}})
 
     for row in rows:
+        state = state_of(row)
+        if state == states.AWAY:
+            away += row.seconds
+            continue
         item = entry(row.app)
         title = item["titles"].setdefault(row.title, {"title": row.title, "focused": 0, "idle": 0})
         item["focused"] += row.seconds
         title["focused"] += row.seconds
         total += row.seconds
-        if not row.input:
+        if state == states.IDLE:
             item["idle"] += row.seconds
             title["idle"] += row.seconds
             idle += row.seconds
@@ -121,30 +154,34 @@ def summarize(rows, search=""):
     ordered = sorted(apps.values(), key=lambda a: (-a["focused"], -a["background"], a["app"].casefold()))
     for item in ordered:
         item["titles"] = sorted(item["titles"].values(), key=lambda t: (-t["focused"], t["title"].casefold()))
-    return {"total": total, "idle": idle, "apps": ordered}
+    return {"total": total, "idle": idle, "away": away, "apps": ordered}
 
 
 def segments(rows, day_begins):
     """The stretches of one day, for drawing it as a strip.
 
-    `at` is in seconds after the start of the day. Rows of the same app that
-    follow each other become one stretch.
+    `at` is in seconds after the start of the day. Rows of the same app and
+    state that follow each other become one stretch. Time away is one stretch
+    whatever app was in front.
     """
     result = []
     for row in rows:
         at = row.start - day_begins
+        state = state_of(row)
+        app = AWAY_LABEL if state == states.AWAY else row.app
         previous = result[-1] if result else None
-        if (previous and previous["app"] == row.app and previous["input"] == row.input
+        if (previous and previous["app"] == app and previous["state"] == state
                 and 0 <= at - previous["at"] - previous["seconds"] <= 1):
             previous["seconds"] = at + row.seconds - previous["at"]
         elif row.seconds > 0:
-            result.append({"at": at, "seconds": row.seconds, "app": row.app, "input": row.input})
+            result.append({"at": at, "seconds": row.seconds, "app": app, "state": state,
+                           "input": state == states.ACTIVE})
     return result
 
 
 def longest_stretch(stretches):
     """The longest time one app stayed in front with input, or None."""
-    active = [s for s in stretches if s["input"]]
+    active = [s for s in stretches if s["state"] == states.ACTIVE]
     return max(active, key=lambda s: s["seconds"], default=None)
 
 
@@ -164,19 +201,31 @@ def chart_days(root, key, today):
     return period_days(root, key, today)
 
 
-def daily_totals(root, days, search=""):
-    """Focused and idle seconds per day, split by app."""
+def daily_totals(root, days, search="", view=None):
+    """Seconds per day, split by app.
+
+    `total` is the time credited to apps. `apps` holds the active time of each
+    app and `idle_apps` its idle time. `away` is the time credited to none.
+    """
     needle = search.strip().casefold()
+    view = view or current_view(root)
     result = []
     for day in days:
-        apps = {}
-        idle = 0
-        for row in read_day(root, day):
-            if row.seconds > 0 and (not needle or matches(row, needle)):
-                apps[row.app] = apps.get(row.app, 0) + row.seconds
-                if not row.input:
-                    idle += row.seconds
-        result.append({"day": day, "total": sum(apps.values()), "idle": idle, "apps": apps})
+        apps, idle_apps = {}, {}
+        away = 0
+        for piece in pieces(root, day, view):
+            if needle and not matches(piece, needle):
+                continue
+            state = state_of(piece)
+            if state == states.AWAY:
+                away += piece.seconds
+            elif state == states.IDLE:
+                idle_apps[piece.app] = idle_apps.get(piece.app, 0) + piece.seconds
+            else:
+                apps[piece.app] = apps.get(piece.app, 0) + piece.seconds
+        idle = sum(idle_apps.values())
+        result.append({"day": day, "total": sum(apps.values()) + idle, "idle": idle, "away": away,
+                       "apps": apps, "idle_apps": idle_apps})
     return result
 
 
@@ -190,10 +239,13 @@ def export_name(key, today):
 
 
 def export(rows, destination):
-    with open(destination, "wb") as handle:
-        handle.write(store.header())
+    """Writes the pieces to a CSV file that only the user can read."""
+    descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "wb") as handle:
+        os.fchmod(handle.fileno(), 0o600)
+        handle.write(store.header(("State",)))
         for row in rows:
-            handle.write(store.encode(row))
+            handle.write(store.encode(row, (state_of(row).capitalize(),)))
     return len(rows)
 
 
