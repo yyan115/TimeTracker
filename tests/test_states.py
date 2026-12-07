@@ -1,6 +1,7 @@
 """Active, idle and away time, the marks that change them, and the totals built on them."""
 from datetime import date, datetime, timedelta
 import os
+from pathlib import Path
 import stat
 import unittest
 
@@ -212,6 +213,13 @@ class ViewTests(support.TemporaryHome):
         self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o600)
 
 
+class ProgramTests(unittest.TestCase):
+    def test_the_program_has_no_preview_mode(self):
+        import activitylog
+        self.assertFalse(hasattr(activitylog, "PREVIEW"))
+        self.assertFalse((Path(activitylog.__file__).parent / "preview").exists())
+
+
 class RangeTests(support.TemporaryHome):
     def setUp(self):
         super().setUp()
@@ -274,6 +282,27 @@ class RecorderTotalTests(support.TemporaryHome):
         live = rec(at(9, 10), 300, "Editor", "now")
         apps, _ = Totals(self.data).credit(DAY, history.View(HOUR), live, at(9, 15))
         self.assertEqual(apps, {"Editor": 900})
+
+    def test_the_window_and_the_recorder_give_the_same_totals_with_away_time_and_marks(self):
+        from activitylog.recorder import Totals
+        rows = [rec(at(9), 1800, "Editor", "a"), rec(at(9, 30), 3 * HOUR, "Terminal", "t", input=False),
+                rec(at(12, 30), 1200, "Editor", "a"), rec(at(12, 50), 900, "Browser", "v", input=False),
+                rec(at(13, 5), 600, "Game", "g")]
+        store.day_path(self.data, DAY).write_bytes(store.header() + b"".join(store.encode(r) for r in rows))
+        marks.add(self.data, at(10), at(11), "here")
+        view = history.current_view(self.data)
+        summary = history.summarize(history.load(self.data, "today", DAY, view=view))
+        apps, entries = Totals(self.data).credit(DAY, view)
+        self.assertEqual(apps, {a["app"]: a["focused"] for a in summary["apps"]})
+        self.assertEqual(sum(entries.values()), summary["total"])
+        self.assertEqual(summary["away"], 2 * HOUR)
+        chart = history.daily_totals(self.data, [DAY], view=view)[0]
+        self.assertEqual((chart["total"], chart["idle"], chart["away"]), (summary["total"], summary["idle"], summary["away"]))
+        exported = self.root / "all.csv"
+        history.export(history.load(self.data, "today", DAY, view=view), exported)
+        lines = exported.read_text().splitlines()[1:]
+        credited = sum(int(line.split(",")[2]) for line in lines if not line.endswith(",Away"))
+        self.assertEqual(credited, summary["total"])
 
     def test_the_latest_earlier_day_leaves_out_time_away(self):
         from activitylog.recorder import Totals
