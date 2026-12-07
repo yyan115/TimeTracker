@@ -25,6 +25,8 @@ Item {
     readonly property int labelHeight: Math.round(Theme.unit * 2.3)
     readonly property real plotHeight: Math.max(1, height - labelHeight - Theme.unit * 0.5)
     readonly property real slot: (width - axisWidth) / Math.max(1, days.length)
+    // Hour labels on the axis are left out between each other when the chart is low.
+    readonly property int axisEvery: Math.max(1, Math.ceil(Theme.unit * 1.15 / Math.max(1, plotHeight / lines)))
     // Labels are left out between each other when the columns are narrow.
     readonly property int every: Math.max(1, Math.ceil(Theme.unit * 2.1 / Math.max(1, slot)))
     property int hovered: -1
@@ -48,6 +50,7 @@ Item {
                 color: index === 0 ? Theme.strongBorder : Theme.border
             }
             KText {
+                visible: index % chart.axisEvery === 0
                 width: chart.axisWidth - 6
                 y: parent.y_ - height / 2
                 horizontalAlignment: Text.AlignRight
