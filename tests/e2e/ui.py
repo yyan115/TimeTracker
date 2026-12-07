@@ -157,7 +157,7 @@ design.show_periods()
 entries = sorted((i for i in items() if i.objectName().startswith("period_")), key=lambda i: i.y())
 periods = [i.property("text") for i in entries]
 check("7 periods are listed like a browser history",
-      periods[:4] == ["Today", "Yesterday", "Last 7 days", "This month"]
+      periods[:5] == ["Today", "Yesterday", "Last 7 days", "Custom range…", "This month"]
       and f"{old_month:%B %Y}" in periods, str(periods))
 check("7 today shows the recorded rows", timeline.rowCount() > 0 and label("periodHeading") == "Today",
       f"{timeline.rowCount()} rows")
@@ -374,6 +374,7 @@ AWAY_SAMPLE = [
 away_day = base - timedelta(days=2)
 seed(away_day, AWAY_SAMPLE)
 design.away_checks(check, backend, away_day)
+design.history_checks(check, backend)
 
 print("== Settings")
 design.open_page("settings")
@@ -481,6 +482,14 @@ def covered(bar_name, cell_names):
     return hidden, True
 
 
+def debug_lists():
+    found = []
+    for name in ("totalsList", "timelineList"):
+        item = find(name)
+        found.append(f"{name} {item.height():.0f} of {item.property('contentHeight'):.0f}" if item else f"{name} hidden")
+    return f"{', '.join(found)}, window {window.height():.0f}"
+
+
 for level in (1.0, 1.5, 2.0):
     appearance.setZoom(level)
     # As short as the window may be, so that both lists need a scroll bar.
@@ -499,7 +508,8 @@ for level in (1.0, 1.5, 2.0):
         (design.show_totals if bar == "totalsBar" else design.show_timeline)()
         hidden, scrolling = covered(bar, cells_shown)
         check(f"x the {bar.replace('Bar', '')} scroll bar covers nothing at {int(level * 100)}%",
-              scrolling and not hidden, f"scrolling={scrolling} {hidden[:2]}")
+              scrolling and not hidden,
+              f"scrolling={scrolling} {hidden[:2]} {debug_lists()}")
     for name in ("Browser", "Editor", "Game"):
         backend.totals.toggle(name)
 window.setHeight(680)

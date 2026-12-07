@@ -2,7 +2,6 @@
 
 Run with: session.py system.py --xwayland
 """
-import json
 import os
 from pathlib import Path
 import signal
@@ -11,7 +10,7 @@ import sys
 import time
 
 from lib import (APPIMAGE, BASE, OUT, ROOT, activate, check, client, describe, desktop_entry, finish, install_appimage,
-                 paths, pump, recorder_pid, rows, start_recorder, status, wait_for, window_with, windows)
+                 paths, pump, recorder_pid, rows, start_recorder, status, wait_for, window_with)
 
 install_appimage()
 desktop_entry("test.editor", "Editor")

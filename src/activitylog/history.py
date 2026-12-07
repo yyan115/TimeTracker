@@ -49,6 +49,7 @@ def periods(root, today, expanded=()):
         {"key": "today", "label": "Today", "level": 0, "expandable": False, "expanded": False},
         {"key": "yesterday", "label": "Yesterday", "level": 0, "expandable": False, "expanded": False},
         {"key": "week", "label": "Last 7 days", "level": 0, "expandable": False, "expanded": False},
+        {"key": "custom", "label": "Custom range…", "level": 0, "expandable": False, "expanded": False},
     ]
     days = store.list_days(root)
     months = sorted({(d.year, d.month) for d in days} | {(today.year, today.month)}, reverse=True)
@@ -65,6 +66,33 @@ def periods(root, today, expanded=()):
     return items
 
 
+def parse_date(text):
+    """A date written as YYYY-MM-DD, or None."""
+    try:
+        return date.fromisoformat(text.strip())
+    except ValueError:
+        return None
+
+
+def _short_date(day, with_year):
+    return f"{day.day} {day:%b %Y}" if with_year else f"{day.day} {day:%b}"
+
+
+def range_label(first, last):
+    same_year = first.year == last.year
+    return f"{_short_date(first, not same_year)} to {_short_date(last, True)}"
+
+
+def range_key(first, last):
+    """The key of a period between two dates. One date is a single day."""
+    return f"day:{first.isoformat()}" if first == last else f"range:{first.isoformat()}:{last.isoformat()}"
+
+
+def _range_dates(value):
+    first, _, last = value.partition(":")
+    return parse_date(first), parse_date(last)
+
+
 def period_days(root, key, today):
     """The recorded days that belong to a period."""
     days = store.list_days(root)
@@ -79,6 +107,9 @@ def period_days(root, key, today):
         return [d for d in days if d.isoformat()[:7] == value]
     if kind == "day":
         return [d for d in days if d.isoformat() == value]
+    if kind == "range":
+        first, last = _range_dates(value)
+        return [d for d in days if first and last and first <= d <= last]
     return []
 
 
@@ -198,6 +229,12 @@ def chart_days(root, key, today):
             result.append(day)
             day += timedelta(days=1)
         return result
+    if kind == "range":
+        first, last = _range_dates(value)
+        last = min(last, today) if last else None
+        if not first or not last or first > last:
+            return []
+        return [first + timedelta(days=offset) for offset in range((last - first).days + 1)]
     return period_days(root, key, today)
 
 
@@ -234,6 +271,8 @@ def export_name(key, today):
     kind, _, value = key.partition(":")
     if kind in ("month", "day"):
         return f"activity-{value}.csv"
+    if kind == "range":
+        return f"activity-{value.replace(':', '_to_')}.csv"
     spans = {"today": [today], "yesterday": [today - timedelta(days=1)], "week": [today - timedelta(days=6), today]}
     return "activity-" + "_to_".join(d.isoformat() for d in spans.get(key, [today])) + ".csv"
 

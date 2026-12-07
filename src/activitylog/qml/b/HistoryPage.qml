@@ -17,9 +17,21 @@ Item {
     readonly property bool smallHeader: width < unit * 36
     // Apps and timeline side by side.
     readonly property bool wide: width >= unit * 76
-    // The chart gives way to the lists when the window is low.
-    readonly property bool chartShown: hasRecords && height >= unit * 30
+    readonly property bool chartShown: hasRecords
+    // The chart of several days is shorter in a low window and never leaves it. The handle under it
+    // gives the lists more room, or the chart.
+    property bool chartAdjusted: false
+    property real chartOverride: 0
+    readonly property real chartMinimum: Math.round(unit * 4.5)
+    readonly property real chartDefault: Math.max(chartMinimum, Math.min(unit * 10, height * 0.26))
+    readonly property real chartHeight: !chartAdjusted ? chartDefault
+        : Math.max(chartMinimum, Math.min(chartOverride, Math.max(chartDefault, height * 0.55)))
     property int view: 0  // Apps or timeline, when only one fits.
+
+    function adjustChart(height) {
+        chartOverride = height;
+        chartAdjusted = true;
+    }
 
     function askToDelete(chosen) {
         page.logic.entry = chosen;
@@ -146,8 +158,9 @@ Item {
                 onMarkRemoved: function (start, end, kind) { page.logic.unmark(start, end, kind); }
             }
             ColumnChart {
+                objectName: "columnChart"
                 Layout.fillWidth: true
-                Layout.preferredHeight: Math.min(page.unit * 10, page.height * 0.26)
+                Layout.preferredHeight: page.chartHeight
                 visible: !page.summary.single
                 data_: page.summary.chart
                 onDayChosen: function (key, title) { page.logic.openDay(key, title); }
@@ -163,6 +176,47 @@ Item {
                 color: Theme.muted
                 font.pointSize: Theme.size * 0.9
                 wrapMode: Text.Wrap
+            }
+        }
+
+        Item {
+            id: chartDivider
+            objectName: "chartDivider"
+            Layout.fillWidth: true
+            Layout.preferredHeight: Math.round(page.unit * 0.6)
+            visible: page.chartShown && !page.summary.single
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Splitter
+            Accessible.name: "Chart height"
+            Keys.onUpPressed: page.adjustChart(page.chartHeight - page.unit)
+            Keys.onDownPressed: page.adjustChart(page.chartHeight + page.unit)
+
+            Rectangle {
+                anchors.centerIn: parent
+                width: Math.round(page.unit * 3)
+                height: 4
+                radius: 2
+                color: handle.pressed || handle.containsMouse || chartDivider.activeFocus ? Theme.accent : Theme.strongBorder
+            }
+            MouseArea {
+                id: handle
+                anchors.fill: parent
+                hoverEnabled: true
+                cursorShape: Qt.SplitVCursor
+                property real startY: 0
+                property real startHeight: 0
+                function at(mouse) { return mapToItem(page, mouse.x, mouse.y).y; }
+                onPressed: function (mouse) {
+                    startY = at(mouse);
+                    startHeight = page.chartHeight;
+                    chartDivider.forceActiveFocus();
+                }
+                onPositionChanged: function (mouse) {
+                    if (pressed) {
+                        page.adjustChart(startHeight + at(mouse) - startY);
+                    }
+                }
+                onDoubleClicked: page.chartAdjusted = false
             }
         }
 

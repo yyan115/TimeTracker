@@ -6,7 +6,7 @@ from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 
 from activitylog import marks
-from lib import paths, pump
+from lib import OUT, paths, pump
 import uikit
 from uikit import anywhere, click, find, label, press, scroll_into_view, scroll_to_end
 
@@ -55,14 +55,16 @@ def select_period(key):
 
 
 def show_totals():
-    """Makes the totals per app visible."""
+    """Makes the totals per app visible. In a low window the page scrolls to them."""
     if find("totalsList") is None and find("viewApps") is not None:
+        scroll_into_view("viewApps")
         click("viewApps")
 
 
 def show_timeline():
-    """Makes the timeline visible."""
+    """Makes the timeline visible. In a low window the page scrolls to it."""
     if find("timelineList") is None and find("viewTimeline") is not None:
+        scroll_into_view("viewTimeline")
         click("viewTimeline")
 
 
@@ -207,6 +209,11 @@ def _drag(strip, start, end):
     pump(0.7)
 
 
+def _grab(name):
+    pump(0.6)
+    uikit.window.grabWindow().save(str(OUT / f"light-{name}.png"))
+
+
 def _totals_line():
     return label("totalLabel")
 
@@ -239,7 +246,7 @@ def away_checks(check, backend, day):
     check("a the timeline lists the away entry with an Away badge",
           any(_value(e, "away") for e in [i for i in uikit.items() if i.objectName() == "entry"]), str(len(entries)))
 
-    begins = picture["begins"]
+    _grab("away-day")
     clock = 9 * 3600 - 4 * 3600  # 09:00, seconds after the start of the day at 04:00.
     # Marks the middle of the away run as present.
     _drag(find("dayStrip"), clock + 40 * 60, clock + 140 * 60)
@@ -258,6 +265,7 @@ def away_checks(check, backend, day):
     expected = (f"Total {_text(6000 + length)} · Idle 40m 00s · Away {_text(away_left)}")
     check("a the marked time counts as active and leaves the away time", _totals_line() == expected,
           f"{_totals_line()!r}, wanted {expected!r}")
+    _grab("away-marked")
     check("a the mark is drawn under the bar",
           sum(1 for i in uikit.items() if i.objectName() == "dayMark" and i.isVisible()) == 1)
 
@@ -301,6 +309,7 @@ def away_checks(check, backend, day):
     zoom = label("zoomRange") or ""
     check("a zooming in shows the range and a way back",
           zoom.startswith("Zoomed to 09:") and find("zoomResetButton") is not None, zoom)
+    _grab("away-zoomed")
     labels = [t["label"] for t in _value(find("dayStrip"), "ticks")]
     check("a the labels follow the zoomed range",
           len(labels) >= 3 and all(text[:2] in ("09", "10") for text in labels), str(labels))
@@ -354,3 +363,108 @@ def _choose(name, index):
     click(entries[-1])
     pump(1)
     return True
+
+
+def _type(name, value):
+    click(name)
+    press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+    press(Qt.Key.Key_Backspace)
+    for character in value:
+        QTest.keyClick(uikit.window, character)
+    pump(0.2)
+
+
+def _pull(item, delta):
+    """Drags an item up or down by some pixels."""
+    window = uikit.window
+    start = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
+    QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+    for step in range(1, 7):
+        QTest.mouseMove(window, start + QPointF(0, delta * step / 6).toPoint())
+        pump(0.05)
+    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                       start + QPointF(0, delta).toPoint())
+    pump(0.6)
+
+
+def history_checks(check, backend):
+    """The custom range and the handle between the chart and the lists."""
+    window = uikit.window
+    open_page("history")
+    click("period_week")
+    pump(0.6)
+    # A custom range.
+    click("period_custom")
+    pump(0.5)
+    check("r Custom range opens a dialog with the last 7 days filled in",
+          find("applyRangeButton") is not None and find("rangeFrom").property("text") != ""
+          and find("rangeTo").property("text") != "", f"{label('rangeFrom')!r}")
+    _grab("range-dialog")
+    _type("rangeFrom", "2026-13-40")
+    click("applyRangeButton")
+    check("r a date that does not exist is refused in the dialog",
+          find("applyRangeButton") is not None and "YYYY-MM-DD" in (label("rangeProblem") or ""), label("rangeProblem"))
+    defaults = backend.rangeDefaults()
+    _type("rangeFrom", defaults["to"])
+    _type("rangeTo", defaults["from"])
+    click("applyRangeButton")
+    check("r a start after the end is refused", find("applyRangeButton") is not None
+          and "after" in (label("rangeProblem") or ""), label("rangeProblem"))
+    _type("rangeFrom", defaults["from"])
+    _type("rangeTo", defaults["to"])
+    click("applyRangeButton")
+    pump(0.8)
+    check("r Apply shows the period between the dates",
+          find("applyRangeButton") is None and " to " in (label("periodHeading") or ""), label("periodHeading"))
+    columns = [i for i in uikit.items() if i.objectName() == "chartDay" and i.isVisible()]
+    check("r the chart has a column for each day of the range", len(columns) == 7, str(len(columns)))
+    check("r the entry in the side bar is marked while a range is shown",
+          bool(find("period_custom").property("selected")))
+    shown_total = label("totalLabel") or ""
+    click("period_week")
+    pump(0.6)
+    check("r the same days give the same total as Last 7 days", (label("totalLabel") or "") == shown_total,
+          f"{label('totalLabel')!r} against {shown_total!r}")
+    click("period_custom")
+    _type("rangeFrom", defaults["to"])
+    _type("rangeTo", defaults["to"])
+    click("applyRangeButton")
+    pump(0.8)
+    check("r one date twice shows that day", find("dayStrip").isVisible() and "to" not in (label("periodHeading") or "")
+          , label("periodHeading"))
+    click("period_week")
+    pump(0.6)
+
+    # The handle between the chart and the lists.
+    chart = find("columnChart")
+    divider = find("chartDivider")
+    _grab("history-week-handle")
+    check("r the chart and its handle are shown", chart is not None and divider is not None)
+    before = chart.height()
+    show_totals()
+    lists = find("totalsList").height()
+    _pull(divider, -60)
+    after = find("columnChart").height()
+    check("r dragging the handle up makes the chart lower", after < before, f"{before} to {after}")
+    show_totals()
+    check("r the lists gain what the chart gave up", find("totalsList").height() > lists,
+          f"{lists} to {find('totalsList').height()}")
+    _pull(find("chartDivider"), -400)
+    smallest = find("columnChart").height()
+    check("r the chart stops at a readable height", 40 <= smallest < before, f"{smallest}, usual {before}")
+    _pull(find("chartDivider"), 40)
+    QTest.mouseDClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                      find("chartDivider").mapToScene(QPointF(find("chartDivider").width() / 2,
+                                                              find("chartDivider").height() / 2)).toPoint())
+    pump(0.6)
+    check("r a double click gives the chart its usual height", abs(find("columnChart").height() - before) < 2,
+          f"{find('columnChart').height()} against {before}")
+    # A low window keeps the chart.
+    low = window.property("height")
+    window.setProperty("height", window.property("minimumHeight"))
+    pump(0.8)
+    _grab("history-low")
+    check("r in the lowest window the chart is still shown", find("columnChart") is not None
+          and find("columnChart").height() >= 40, str(find("columnChart") and find("columnChart").height()))
+    window.setProperty("height", low)
+    pump(0.6)

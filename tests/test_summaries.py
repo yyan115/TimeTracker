@@ -1,4 +1,4 @@
-"""The summaries the window draws from, app icons, chart colors and preview builds."""
+"""The summaries the window draws from, app icons and chart colors."""
 from datetime import date, datetime, timedelta
 import json
 import os
@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import support
-from activitylog import appcolors, appicons, cli, client, history, integration, paths, store
+from activitylog import appcolors, appicons, history, paths, store
 
 TODAY = date(2026, 12, 5)
 
@@ -202,31 +202,6 @@ class LayoutTests(support.TemporaryHome):
                               capture_output=True, text=True, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
         self.assertEqual((done.returncode, appearance.saved_design()), (0, "a"), done.stderr)
 
-
-class PreviewTests(support.TemporaryHome):
-    def test_a_preview_changes_no_entry_and_no_widget(self):
-        with patch.object(integration, "PREVIEW", "A"):
-            with self.assertRaises(integration.IntegrationError):
-                integration.set_autostart(True)
-            with self.assertRaises(integration.IntegrationError):
-                integration.set_widget(True)
-            integration.refresh()
-            integration.sync_menu()
-        self.assertFalse(integration.autostart_file().exists())
-        self.assertFalse(integration.menu_file().exists())
-
-    def test_a_preview_never_runs_as_the_recorder(self):
-        with patch.object(cli, "PREVIEW", "A"):
-            for command in (["recorder"], ["autostart", "on"], ["widget", "off"], ["stop"]):
-                self.assertEqual(cli.main(command), 2)
-
-    def test_a_preview_starts_only_the_installed_recorder(self):
-        with patch.object(client, "PREVIEW", "A"), patch.dict(os.environ, {"HOME": str(self.root)}):
-            self.assertIsNone(client.recorder_command())
-            program = self.root / "AppImages" / "activity-log.appimage"
-            program.parent.mkdir()
-            program.write_text("")
-            self.assertEqual(client.recorder_command(), [str(program), "recorder"])
 
 
 if __name__ == "__main__":

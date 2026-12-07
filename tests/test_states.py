@@ -212,6 +212,44 @@ class ViewTests(support.TemporaryHome):
         self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o600)
 
 
+class RangeTests(support.TemporaryHome):
+    def setUp(self):
+        super().setUp()
+        self.data = paths.ensure_private(paths.data_dir())
+        for back in (0, 2, 5, 9):
+            day = DAY - timedelta(days=back)
+            store.day_path(self.data, day).write_bytes(store.header() + store.encode(rec(at(9, day=day), 600)))
+
+    def test_a_range_holds_the_recorded_days_between_two_dates(self):
+        key = history.range_key(DAY - timedelta(days=6), DAY)
+        self.assertEqual(key, "range:2026-11-29:2026-12-05")
+        self.assertEqual(history.period_days(self.data, key, DAY), [DAY - timedelta(days=5), DAY - timedelta(days=2), DAY])
+
+    def test_one_date_is_a_single_day(self):
+        self.assertEqual(history.range_key(DAY, DAY), "day:2026-12-05")
+
+    def test_the_chart_of_a_range_has_a_column_for_every_day_up_to_today(self):
+        key = history.range_key(DAY - timedelta(days=3), DAY + timedelta(days=4))
+        days = history.chart_days(self.data, key, DAY)
+        self.assertEqual((days[0], days[-1], len(days)), (DAY - timedelta(days=3), DAY, 4))
+
+    def test_the_export_of_a_range_names_both_dates(self):
+        self.assertEqual(history.export_name("range:2026-11-29:2026-12-05", DAY), "activity-2026-11-29_to_2026-12-05.csv")
+
+    def test_labels_name_the_year_once_when_it_is_shared(self):
+        self.assertEqual(history.range_label(date(2026, 11, 29), date(2026, 12, 5)), "29 Nov to 5 Dec 2026")
+        self.assertEqual(history.range_label(date(2025, 12, 29), date(2026, 1, 5)), "29 Dec 2025 to 5 Jan 2026")
+
+    def test_dates_are_read_as_year_month_day_only(self):
+        self.assertEqual(history.parse_date(" 2026-12-05 "), DAY)
+        for text in ("", "5/12/2026", "2026-13-01", "tomorrow"):
+            self.assertIsNone(history.parse_date(text))
+
+    def test_a_broken_range_has_no_days(self):
+        self.assertEqual(history.period_days(self.data, "range:nonsense", DAY), [])
+        self.assertEqual(history.chart_days(self.data, "range:2026-12-05:2026-11-01", DAY), [])
+
+
 class RecorderTotalTests(support.TemporaryHome):
     def setUp(self):
         super().setUp()

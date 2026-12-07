@@ -6,7 +6,7 @@ import sys
 
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
-from . import APP_PATH, APP_SERVICE, DESKTOP_ID, PREVIEW, RECORDER_PATH, RECORDER_SERVICE
+from . import APP_PATH, APP_SERVICE, RECORDER_PATH, RECORDER_SERVICE
 
 
 class Unavailable(Exception):
@@ -46,21 +46,13 @@ def launcher():
     return [sys.executable, str(Path(__file__).resolve().parents[1] / "main.py")]
 
 
-def installed_program():
-    return Path.home() / "AppImages" / f"{DESKTOP_ID}.appimage"
-
-
 def recorder_command():
-    """A preview starts the installed program's recorder, never its own."""
-    if not PREVIEW:
-        return launcher() + ["recorder"]
-    program = installed_program()
-    return [str(program), "recorder"] if program.is_file() else None
+    return launcher() + ["recorder"]
 
 
 def start_recorder():
     command = recorder_command()
-    if running() or command is None:
+    if running():
         return
     # A separate session keeps the recorder running after the app closes.
     subprocess.Popen(command, start_new_session=True, stdin=subprocess.DEVNULL,

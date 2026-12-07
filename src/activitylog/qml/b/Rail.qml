@@ -88,7 +88,8 @@ Rectangle {
                 required expanded
                 objectName: "period_" + key
                 width: periodList.width - (periodList.contentHeight > periodList.height ? periodBar.width : 0)
-                selected: rail.page === "history" && rail.history.periodKey === key
+                selected: rail.page === "history" && (rail.history.periodKey === key
+                                                       || (key === "custom" && rail.history.periodKey.indexOf("range:") === 0))
                 expandName: "expand_" + key
                 onClicked: rail.periodChosen(key, label)
                 onExpandRequested: rail.history.toggle(key)

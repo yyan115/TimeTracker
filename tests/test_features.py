@@ -36,7 +36,7 @@ class HistoryTests(support.TemporaryHome):
 
     def test_periods_like_a_browser_history(self):
         labels = [p["label"] for p in history.periods(self.data, TODAY)]
-        self.assertEqual(labels, ["Today", "Yesterday", "Last 7 days", "This month", "November 2026",
+        self.assertEqual(labels, ["Today", "Yesterday", "Last 7 days", "Custom range…", "This month", "November 2026",
                                   "October 2026", "December 2025"])
 
     def test_months_expand_into_days(self):

@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-import time
 
 THEME = os.environ.get("AL_THEME", "light")
 config_home = Path(os.environ["XDG_CONFIG_HOME"])
@@ -18,7 +17,7 @@ scheme = "BreezeDark" if THEME == "dark" else "BreezeLight"
 shutil.copy(f"/usr/share/color-schemes/{scheme}.colors", config_home / "kdeglobals")
 
 from lib import (APPIMAGE, OUT, Pointer, TestWindow, activate, check, client, close_window, config,  # noqa: E402
-                 desktop_entry, finish, install_appimage, kwin, paths, pump, rows, run_appimage, screenshot,
+                 desktop_entry, finish, install_appimage, kwin, paths, pump, run_appimage, screenshot,
                  set_settings, start_recorder, status, stop_recorder, store, today, use_design, wait_for, window_with,
                  windows)
 from activitylog import integration  # noqa: E402

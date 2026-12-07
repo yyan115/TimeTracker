@@ -74,7 +74,6 @@ ColumnLayout {
                 Switch {
                     objectName: "startWithPcSwitch"
                     Kirigami.FormData.label: page.logic.words.launch + ":"
-                    enabled: backend.preview === ""
                     checked: page.logic.startWithPc
                     onToggled: {
                         page.logic.setStartWithPc(checked);
@@ -84,17 +83,11 @@ ColumnLayout {
                 Switch {
                     objectName: "widgetSwitch"
                     Kirigami.FormData.label: page.logic.words.widget + ":"
-                    enabled: backend.preview === ""
                     checked: page.logic.widget
                     onToggled: {
                         page.logic.setWidget(checked);
                         checked = Qt.binding(function () { return page.logic.widget; });
                     }
-                }
-                Label {
-                    visible: backend.preview !== ""
-                    text: "Not available in a preview"
-                    opacity: 0.75
                 }
 
                 Kirigami.Separator {

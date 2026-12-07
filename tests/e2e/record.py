@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 import time
 
-from lib import (BASE, OUT, Pointer, TestWindow, activate, check, clear_rows, client, close_window, config,
+from lib import (Pointer, TestWindow, activate, check, clear_rows, client, close_window, config,
                  describe, desktop_entry, finish, install_appimage, kwin, paths, pump, recorder_pid, rows, run_appimage,
                  set_settings, start_recorder, status, stop_recorder, today, wait_for, window_with, windows)
 

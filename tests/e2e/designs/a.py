@@ -174,3 +174,7 @@ def extra_checks(check, backend):
 
 def away_checks(check, backend, day):
     """The marks, zoom and divider exist in design B only."""
+
+
+def history_checks(check, backend):
+    """The custom range and the chart handle exist in design B only."""

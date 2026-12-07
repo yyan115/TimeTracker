@@ -10,7 +10,7 @@ import shutil
 
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
-from . import APP_NAME, DESKTOP_ID, PREVIEW, WIDGET_ID, client, paths
+from . import APP_NAME, DESKTOP_ID, WIDGET_ID, client, paths
 
 PACKAGE = Path(__file__).parent
 WIDGET_SIZE = (360, 300)
@@ -19,11 +19,6 @@ MARGIN = 24
 
 class IntegrationError(Exception):
     pass
-
-
-def _refuse_in_preview():
-    if PREVIEW:
-        raise IntegrationError("Not available in a preview.")
 
 
 def autostart_file():
@@ -77,7 +72,6 @@ def autostart_enabled():
 
 
 def set_autostart(enabled):
-    _refuse_in_preview()
     if enabled:
         _write(autostart_file(), _autostart_text())
     else:
@@ -86,8 +80,6 @@ def set_autostart(enabled):
 
 
 def sync_menu():
-    if PREVIEW:
-        return
     if autostart_enabled() or widget_dir().exists():
         icon_file().parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(PACKAGE / "icon.svg", icon_file())
@@ -188,7 +180,6 @@ def _place_widget():
 
 
 def set_widget(enabled):
-    _refuse_in_preview()
     if enabled:
         present = widget_count()  # Fails here, before any change, without Plasma.
         _install_widget_files()
@@ -218,8 +209,6 @@ def _removed_by_hand():
 
 def refresh():
     """Updates existing entries after the program file moves or changes."""
-    if PREVIEW:
-        return
     if autostart_enabled():
         _write(autostart_file(), _autostart_text())
     removed = widget_dir().exists() and _removed_by_hand()

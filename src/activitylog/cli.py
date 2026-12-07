@@ -2,7 +2,7 @@
 import json
 import sys
 
-from . import APP_NAME, PREVIEW, VERSION
+from . import APP_NAME, VERSION
 
 USAGE = f"""{APP_NAME} {VERSION}
 
@@ -18,9 +18,6 @@ USAGE = f"""{APP_NAME} {VERSION}
 
 def main(arguments):
     command = arguments[0] if arguments else ""
-    if PREVIEW and command not in ("", "open", "--version"):
-        print("This is a preview build. It only opens the window.", file=sys.stderr)
-        return 2
     if command == "recorder":
         from . import recorder
         return recorder.run()

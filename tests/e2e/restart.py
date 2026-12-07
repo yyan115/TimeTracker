@@ -6,7 +6,6 @@ Part two runs the real AppImage and changes the layout from the command line.
 Run with: session.py restart.py
 """
 import os
-from pathlib import Path
 import subprocess
 import sys
 

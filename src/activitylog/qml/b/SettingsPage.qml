@@ -76,10 +76,9 @@ Item {
 
                     SettingRow {
                         title: page.logic.words.launch
-                        note: backend.preview !== "" ? page.logic.words.previewNote : page.logic.words.launchNote
+                        note: page.logic.words.launchNote
                         KSwitch {
                             objectName: "startWithPcSwitch"
-                            enabled: backend.preview === ""
                             Accessible.name: page.logic.words.launch
                             checked: page.logic.startWithPc
                             onToggled: {
@@ -91,10 +90,9 @@ Item {
                     Divider {}
                     SettingRow {
                         title: page.logic.words.widget
-                        note: backend.preview !== "" ? page.logic.words.previewNote : page.logic.words.widgetNote
+                        note: page.logic.words.widgetNote
                         KSwitch {
                             objectName: "widgetSwitch"
-                            enabled: backend.preview === ""
                             Accessible.name: page.logic.words.widget
                             checked: page.logic.widget
                             onToggled: {

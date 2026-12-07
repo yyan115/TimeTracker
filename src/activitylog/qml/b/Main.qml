@@ -43,6 +43,10 @@ ApplicationWindow {
     }
 
     function showPeriod(key, label) {
+        if (key === "custom") {
+            rangeDialog.open();
+            return;
+        }
         if (page === "history") {
             historyLogic.select(key, label);
         } else {
@@ -99,5 +103,10 @@ ApplicationWindow {
             HistoryPage { logic: historyLogic }
             SettingsPage { logic: settingsLogic }
         }
+    }
+
+    RangeDialog {
+        id: rangeDialog
+        onChosen: function (key, label) { window.showPeriod(key, label); }
     }
 }

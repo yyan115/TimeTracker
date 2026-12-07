@@ -1,5 +1,5 @@
 """Helpers for scenarios running inside the hidden desktop."""
-from datetime import date, datetime
+from datetime import datetime
 import json
 import os
 from pathlib import Path

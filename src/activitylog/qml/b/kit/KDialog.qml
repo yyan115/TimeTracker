@@ -10,6 +10,9 @@ T.Dialog {
     property string confirmName: ""
     property string cancelName: ""
     property bool destructive: true
+    // A dialog that checks its input asks for confirmation through a signal and closes itself.
+    property bool checksInput: false
+    signal confirmRequested()
     default property alias body: bodyColumn.data
 
     modal: true
@@ -57,7 +60,7 @@ T.Dialog {
                 objectName: dialog.confirmName
                 text: dialog.confirmText
                 variant: dialog.destructive ? "danger" : "primary"
-                onClicked: dialog.accept()
+                onClicked: dialog.checksInput ? dialog.confirmRequested() : dialog.accept()
             }
         }
     }

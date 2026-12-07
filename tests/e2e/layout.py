@@ -4,7 +4,7 @@ Run with: session.py layout.py --width 3440 --height 1920 --timeout 1800
 AL_SIZES=0,3 limits the sizes, AL_THEMES=light the themes, AL_VIEWS=now the views.
 Screenshots go to the output folder, under layout/.
 """
-from datetime import datetime, timedelta
+from datetime import timedelta
 import os
 from pathlib import Path
 import shutil
@@ -31,8 +31,7 @@ def record_message(mode, context, message):
 
 qInstallMessageHandler(record_message)
 
-from lib import (APPIMAGE, OUT, TestWindow, activate, check, config, finish, install_appimage, paths,  # noqa: E402
-                 pump, set_settings, start_recorder, stop_recorder, today, use_design)
+from lib import (APPIMAGE, OUT, TestWindow, activate, check, finish, install_appimage, pump, set_settings, start_recorder, stop_recorder, today, use_design)
 from activitylog import app as gui  # noqa: E402
 import audit  # noqa: E402
 import design  # noqa: E402

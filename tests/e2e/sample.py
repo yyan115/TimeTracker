@@ -60,6 +60,13 @@ def day_rows(day, now=None, seed=0):
             rows.append(store.Row(clock, clock + seconds, app, title, tuple(others),
                                   not (app == "Firefox" and "YouTube" in title and chance.random() < 0.4)))
             clock += seconds
+    if day.toordinal() % 3 != 0:
+        # A long break at lunch with no input, which counts as away.
+        start = int(datetime(day.year, day.month, day.day).timestamp() + (12.3 + chance.random() * 0.2) * 3600)
+        end = start + int((60 + chance.random() * 30) * 60)
+        rows = [r for r in rows if r.end <= start or r.start >= end]
+        rows.append(store.Row(start, end, "Kate", "budget.py — household — Kate", (), False))
+        rows.sort(key=lambda r: r.start)
     return rows
 
 

@@ -7,14 +7,14 @@ import sys
 import time
 
 from PySide6.QtCore import (ClassInfo, Property, QAbstractListModel, QByteArray, QModelIndex, QObject, Qt, QTimer,
-                            QUrl, Signal, Slot)
+                            QUrl, Slot)
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
-from . import (APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, PREVIEW, VERSION, appcolors, client, config, history,
+from . import (APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, VERSION, appcolors, client, config, history,
                integration, marks, paths, schedule, states, store, suggestions)
 from .appearance import Appearance, saved_design
 from .appicons import AppIcons
@@ -193,10 +193,6 @@ class Backend(QObject):
     @Property(str, constant=True)
     def dataPath(self):
         return str(paths.data_dir())
-
-    @Property(str, constant=True)
-    def preview(self):
-        return PREVIEW
 
     @Property(str, constant=True)
     def privatePhrase(self):
@@ -395,6 +391,25 @@ class Backend(QObject):
                   "picture": self._day_picture(rows, days[0]) if single and days else self._day_picture([], today),
                   "chart": {"days": [], "highest": 0} if single else self._chart(key, search)}
         return result
+
+    @Slot(result="QVariantMap")
+    def rangeDefaults(self):
+        """The dates a custom range starts with: the last 7 days."""
+        today = self._today()
+        return {"from": (today - timedelta(days=6)).isoformat(), "to": today.isoformat()}
+
+    @Slot(str, str, result="QVariantMap")
+    def customRange(self, first, last):
+        """The period between two dates written as YYYY-MM-DD."""
+        start, end = history.parse_date(first), history.parse_date(last)
+        if start is None or end is None:
+            return {"ok": False, "message": "Enter both dates as YYYY-MM-DD."}
+        if start > end:
+            return {"ok": False, "message": "From must not be after To."}
+        if start == end:
+            return {"ok": True, "key": history.range_key(start, end), "label": history.day_label(start), "message": ""}
+        return {"ok": True, "key": history.range_key(start, end), "label": history.range_label(start, end),
+                "message": ""}
 
     @Slot(str, result=str)
     def exportName(self, key):
@@ -655,7 +670,7 @@ def create(application):
 
 def configure(application):
     application.setApplicationName(DESKTOP_ID)
-    application.setApplicationDisplayName(f"{APP_NAME} (preview {PREVIEW})" if PREVIEW else APP_NAME)
+    application.setApplicationDisplayName(APP_NAME)
     application.setApplicationVersion(VERSION)
     application.setDesktopFileName(DESKTOP_ID)
     application.setWindowIcon(QIcon(str(Path(__file__).parent / "icon.svg")))
@@ -669,13 +684,11 @@ def run():
     configure(application)
     if _activate_running_instance():
         return 0
-    # A preview leaves the installed program and its recorder as they are.
-    if not PREVIEW:
-        try:
-            integration.refresh()
-        except OSError as error:
-            print(error, file=sys.stderr)
-        _restart_outdated_recorder()
+    try:
+        integration.refresh()
+    except OSError as error:
+        print(error, file=sys.stderr)
+    _restart_outdated_recorder()
     client.start_recorder()
     engine, backend = create(application)
     if not engine.rootObjects():

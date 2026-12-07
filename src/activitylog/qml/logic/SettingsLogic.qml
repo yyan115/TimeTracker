@@ -50,7 +50,6 @@ QtObject {
         launchNote: "Starts the recorder when you sign in",
         widget: "Desktop widget",
         widgetNote: "Shows the recording status. Placed at the top right of the rightmost screen, and it can be moved afterwards.",
-        previewNote: "Not available in a preview",
         dayStart: "Start of day",
         dayStartNote: "Activity before this time counts toward the previous day",
         idle: "Mark as idle after",
