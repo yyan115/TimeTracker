@@ -39,6 +39,8 @@ QtObject {
     readonly property var awayLabels: ["Never", "30 minutes", "1 hour", "2 hours", "4 hours"]
     readonly property var themeKeys: ["system", "light", "dark"]
     readonly property var themeLabels: ["System", "Light", "Dark"]
+    readonly property var timeKeys: ["system", "24", "12"]
+    readonly property var timeLabels: ["System", "24-hour", "12-hour"]
     readonly property var designKeys: ["a", "b", "c"]
     readonly property var designLabels: ["KDE style", "Dashboard", "Compact"]
     readonly property var zoomLabels: appearance.zoomLevels.map(function (level) { return Math.round(level * 100) + "%"; })
@@ -46,6 +48,7 @@ QtObject {
 
     // The words of Settings. Names are short phrases. Notes say what a setting does.
     readonly property var words: ({
+        timeFormat: "Time format",
         launch: "Launch at login",
         launchNote: "Starts the recorder when you sign in",
         widget: "Desktop widget",
@@ -152,6 +155,25 @@ QtObject {
 
     function setDayStart(field) {
         setTime(field, values.dayStart, function (next, value) { next.dayStart = value; });
+    }
+
+    function setTimeFormat(index) {
+        change(function (next) { next.timeFormat = timeKeys[index]; });
+    }
+
+    // Reads a field with AM or PM beside it in the 12-hour format, and restores it if the time is not valid.
+    function readTimeField(field, current, edit) {
+        var value = backend.parseTime(field.text, field.shownPeriod);
+        if (value === "") {
+            error = field.twelve ? "Enter a time such as 9:00 with AM or PM." : "Times use the 24-hour format HH:MM.";
+            field.show(current);
+            return;
+        }
+        if (value === current) {
+            field.show(current);
+            return;
+        }
+        change(function (next) { edit(next, value); });
     }
 
     function setTime(field, current, edit) {

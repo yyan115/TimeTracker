@@ -183,13 +183,13 @@ def cells():
     for item in items():
         if item.isVisible() and item.objectName().startswith("appRow_"):
             shown = {i.objectName(): i.property("text") for i in items(item) if i.objectName().startswith("cell")}
-            table[item.objectName()[7:]] = (shown.get("cellFocused"), shown.get("cellIdle"), shown.get("cellBackground"))
+            table[item.objectName()[7:]] = (shown.get("cellFocused"), shown.get("cellIdle"))
     return table
 
 
 check("7 every column of the totals table shows its values", cells() == {
-    "Game": ("1h 05m", "", "40m 00s"), "Editor": ("57m 00s", "", "8m 00s"),
-    "Browser": ("42m 00s", "34m 00s", "1h 03m"), "Chat": ("6m 00s", "", "2h 29m")}, str(cells()))
+    "Game": ("1h 05m", ""), "Editor": ("57m 00s", ""),
+    "Browser": ("42m 00s", "34m 00s"), "Chat": ("6m 00s", "")}, str(cells()))
 
 design.show_timeline()
 chat_line = next(i for i in items() if i.objectName() == "entry" and i.isVisible() and i.property("app") == "Chat")
@@ -206,8 +206,8 @@ click("expandApp_Browser")
 shown = total_rows()
 position = next(i for i, row in enumerate(shown) if row[1] == "Browser")
 check("n3 expanding an app lists the time of each title",
-      shown[position + 1:position + 3] == [("title", "How to cook rice — Video — Browser", "34m 00s", "34m 00s"),
-                                           ("title", "Train times to the airport — Browser", "8m 00s", "")], str(shown))
+      shown[position + 1:position + 3] == [("title", "How to cook rice — Video", "34m 00s", "34m 00s"),
+                                           ("title", "Train times to the airport", "8m 00s", "")], str(shown))
 click("expandApp_Editor")
 check("n3 several apps can be open at once", sum(row[0] == "title" for row in total_rows()) == 3, str(total_rows()))
 shot("history-expanded")
@@ -304,7 +304,9 @@ pump(0.8)
 check("n7 it appears on the entry under the pointer", delete_buttons()[0].property("opacity") == 1)
 click(delete_buttons()[0])
 check("n7 deleting an entry asks first and names it",
-      find("confirmEntryButton") is not None and "Train times to the airport" in label("entryText"), label("entryText"))
+      find("confirmEntryButton") is not None
+      and "Train times to the airport" in (label("deleteTitle") or label("entryText") or ""),
+      label("deleteTitle") or label("entryText"))
 shot("history-entry-delete")
 click("cancelEntryButton")
 check("n7 Cancel keeps the entry", len(store.read_day(paths.data_dir(), base - timedelta(days=1))) == len(SAMPLE))

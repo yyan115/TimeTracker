@@ -14,7 +14,7 @@ QtObject {
                              chart: { days: [], highest: 0 } })
     property string message: ""
     // The timeline entry that a delete or exclude request refers to.
-    property var entry: ({ stamp: "", app: "", title: "", text: "" })
+    property var entry: ({ stamp: "", app: "", title: "", shownTitle: "", when: "", startTime: 0, endTime: 0 })
 
     readonly property ListModel periods: ListModel {}
 
@@ -87,8 +87,8 @@ QtObject {
         load();
     }
 
-    function unmark(start, end, kind) {
-        message = backend.removeMark(start, end, kind).message;
+    function unmark(start, end) {
+        message = backend.removeMarks(start, end).message;
         load();
     }
 
@@ -116,8 +116,9 @@ QtObject {
         message = backend.addExclusion(phrase).message;
     }
 
-    function describe(start, end, app, title, stamp) {
-        return { stamp: stamp, app: app, title: title,
-                 text: start + " to " + end + ", " + app + (title ? ": " + title : "") };
+    // What the menu and the delete dialog need to know about a timeline entry.
+    function describe(start, end, app, title, shownTitle, duration, stamp, startTime, endTime) {
+        return { stamp: stamp, app: app, title: title, shownTitle: shownTitle,
+                 when: start + " to " + end + " · " + duration, startTime: startTime, endTime: endTime };
     }
 }

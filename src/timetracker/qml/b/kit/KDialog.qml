@@ -13,6 +13,10 @@ T.Dialog {
     // A dialog that checks its input asks for confirmation through a signal and closes itself.
     property bool checksInput: false
     signal confirmRequested()
+    // A second choice beside the confirm button, for dialogs that offer two.
+    property string alternativeText: ""
+    property string alternativeName: ""
+    signal alternativeRequested()
     default property alias body: bodyColumn.data
 
     modal: true
@@ -55,6 +59,12 @@ T.Dialog {
                 objectName: dialog.cancelName
                 text: "Cancel"
                 onClicked: dialog.reject()
+            }
+            KButton {
+                objectName: dialog.alternativeName
+                visible: dialog.alternativeText !== ""
+                text: dialog.alternativeText
+                onClicked: dialog.alternativeRequested()
             }
             KButton {
                 objectName: dialog.confirmName

@@ -106,6 +106,7 @@ class Appearance(QObject):
         self.application = application
         self.base_font = QFont(application.font())
         self._wheel = 0
+        self._wheel_held = False  # Whether a control under the pointer uses Ctrl + scroll itself.
         self._theme, self._zoom, self._design = "system", 1.0, saved_design()
         try:
             saved = _saved()
@@ -206,6 +207,10 @@ class Appearance(QObject):
             self._save()
             self._apply_zoom()
 
+    @Slot(bool)
+    def holdWheel(self, held):
+        self._wheel_held = held
+
     def turn_wheel(self, delta):
         """One step per notch, however large a value the mouse reports for it.
 
@@ -233,6 +238,8 @@ class Appearance(QObject):
         if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             return False
         if kind == QEvent.Type.Wheel:
+            if self._wheel_held:
+                return False
             self.turn_wheel(event.angleDelta().y())
             return True
         if event.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):

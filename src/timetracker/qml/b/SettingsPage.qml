@@ -11,8 +11,10 @@ Item {
 
     readonly property int unit: Theme.unit
     readonly property var values: logic.values
-    readonly property int column: Math.min(width - Theme.pad * 3, unit * 44)
-    readonly property bool narrow: column < unit * 33
+    // The narrowest the page is drawn. In a smaller space it scrolls sideways.
+    readonly property int minimumWidth: unit * 38
+    readonly property int column: Math.min(Math.max(width, minimumWidth) - Theme.pad * 3, unit * 44)
+    readonly property bool twelve: values ? backend.twelveHours(values.timeFormat) : false
 
     ColumnLayout {
         anchors.fill: parent
@@ -20,7 +22,7 @@ Item {
 
         ColumnLayout {
             // The same width and place as the cards below.
-            Layout.leftMargin: (page.width - page.column) / 2
+            Layout.leftMargin: (Math.max(page.width, page.minimumWidth) - page.column) / 2
             Layout.preferredWidth: page.column
             Layout.maximumWidth: page.column
             Layout.topMargin: Theme.pad * 1.2
@@ -55,15 +57,16 @@ Item {
             objectName: "settingsScroll"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            contentWidth: width
+            contentWidth: Math.max(width, page.minimumWidth)
             contentHeight: body.implicitHeight + Theme.pad * 3
             clip: true
             boundsBehavior: Flickable.StopAtBounds
             T.ScrollBar.vertical: KScrollBar {}
+            T.ScrollBar.horizontal: KScrollBar {}
 
             ColumnLayout {
                 id: body
-                x: (flick.width - width) / 2
+                x: (flick.contentWidth - width) / 2
                 y: Theme.gap
                 width: page.column
                 spacing: Theme.pad * 1.4
@@ -104,7 +107,6 @@ Item {
                     Divider {}
                     SettingRow {
                         title: "Theme"
-                        narrow: page.narrow
                         KSelect {
                             objectName: "themeCombo"
                             Layout.preferredWidth: page.unit * 10
@@ -116,12 +118,27 @@ Item {
                             }
                         }
                     }
+                    Divider {}
+                    SettingRow {
+                        title: page.logic.words.timeFormat
+                        KSelect {
+                            objectName: "timeFormatCombo"
+                            Layout.preferredWidth: page.unit * 10
+                            model: page.logic.timeLabels
+                            currentIndex: page.values ? page.logic.timeKeys.indexOf(page.values.timeFormat) : 0
+                            onActivated: function (index) {
+                                page.logic.setTimeFormat(index);
+                                currentIndex = Qt.binding(function () {
+                                    return page.values ? page.logic.timeKeys.indexOf(page.values.timeFormat) : 0;
+                                });
+                            }
+                        }
+                    }
                     Divider { visible: appearance.layoutChoice }
                     SettingRow {
                         visible: appearance.layoutChoice
                         title: "Layout"
                         note: "The window starts again"
-                        narrow: page.narrow
                         KSelect {
                             objectName: "designCombo"
                             Layout.preferredWidth: page.unit * 10
@@ -136,7 +153,6 @@ Item {
                     SettingRow {
                         title: "Text size"
                         note: page.logic.zoomHint
-                        narrow: page.narrow
                         KSelect {
                             objectName: "zoomCombo"
                             Layout.preferredWidth: page.unit * 10
@@ -162,32 +178,33 @@ Item {
                             required property int index
                             readonly property bool hours: !!page.values && page.values.days[index].mode === "hours"
                             title: page.logic.dayNames[index]
-                            narrow: page.narrow
                             Layout.minimumHeight: Theme.control
 
                             // The hours stand to the left of the choice, so that the choice keeps its place.
                             RowLayout {
                                 visible: dayRow.hours
                                 spacing: Math.round(page.unit * 0.4)
-                                KField {
-                                    objectName: "dayFrom_" + dayRow.index
-                                    readonly property var source: function () { return page.values ? page.values.days[dayRow.index].from : ""; }
-                                    Layout.preferredWidth: page.unit * 4.4
-                                    text: source()
-                                    horizontalAlignment: Text.AlignHCenter
-                                    onEditingFinished: page.logic.setHour(this, dayRow.index, "from")
+                                TimeField {
+                                    id: fromHour
+                                    fieldName: "dayFrom_" + dayRow.index
+                                    twelve: page.twelve
+                                    value: page.values ? page.values.days[dayRow.index].from : ""
+                                    onEdited: page.logic.readTimeField(fromHour, value, function (next, time) {
+                                        next.days[dayRow.index].from = time;
+                                    })
                                 }
                                 KText {
                                     text: "to"
                                     color: Theme.muted
                                 }
-                                KField {
-                                    objectName: "dayTo_" + dayRow.index
-                                    readonly property var source: function () { return page.values ? page.values.days[dayRow.index].to : ""; }
-                                    Layout.preferredWidth: page.unit * 4.4
-                                    text: source()
-                                    horizontalAlignment: Text.AlignHCenter
-                                    onEditingFinished: page.logic.setHour(this, dayRow.index, "to")
+                                TimeField {
+                                    id: toHour
+                                    fieldName: "dayTo_" + dayRow.index
+                                    twelve: page.twelve
+                                    value: page.values ? page.values.days[dayRow.index].to : ""
+                                    onEdited: page.logic.readTimeField(toHour, value, function (next, time) {
+                                        next.days[dayRow.index].to = time;
+                                    })
                                 }
                             }
                             KSelect {
@@ -208,21 +225,20 @@ Item {
                     SettingRow {
                         title: page.logic.words.dayStart
                         note: page.logic.words.dayStartNote
-                        narrow: page.narrow
-                        KField {
-                            objectName: "dayStartField"
-                            readonly property var source: function () { return page.values ? page.values.dayStart : ""; }
-                            Layout.preferredWidth: page.unit * 4.4
-                            horizontalAlignment: Text.AlignHCenter
-                            text: source()
-                            onEditingFinished: page.logic.setDayStart(this)
+                        TimeField {
+                            id: dayStart
+                            fieldName: "dayStartField"
+                            twelve: page.twelve
+                            value: page.values ? page.values.dayStart : ""
+                            onEdited: page.logic.readTimeField(dayStart, value, function (next, time) {
+                                next.dayStart = time;
+                            })
                         }
                     }
                     Divider {}
                     SettingRow {
                         title: page.logic.words.idle
                         note: page.logic.words.idleNote
-                        narrow: page.narrow
                         KSelect {
                             objectName: "idleCombo"
                             Layout.preferredWidth: page.unit * 10
@@ -241,7 +257,6 @@ Item {
                     SettingRow {
                         title: page.logic.words.away
                         note: page.logic.words.awayNote
-                        narrow: page.narrow
                         KSelect {
                             objectName: "awayCombo"
                             Layout.preferredWidth: page.unit * 10
@@ -286,9 +301,8 @@ Item {
                             }
                             KText {
                                 objectName: "reminderLimit"
-                                Layout.preferredWidth: page.unit * (page.narrow ? 6 : 9)
-                                text: reminderRow.modelData.minutes
-                                      + (page.narrow ? " min a day" : reminderRow.modelData.minutes === 1 ? " minute a day" : " minutes a day")
+                                Layout.preferredWidth: page.unit * 9
+                                text: reminderRow.modelData.minutes + (reminderRow.modelData.minutes === 1 ? " minute a day" : " minutes a day")
                                 color: Theme.muted
                                 horizontalAlignment: Text.AlignRight
                             }
@@ -297,7 +311,6 @@ Item {
                                 variant: "ghost"
                                 glyph: "list-remove"
                                 text: "Remove"
-                                display: page.narrow ? T.AbstractButton.IconOnly : T.AbstractButton.TextBesideIcon
                                 onClicked: page.logic.removeReminder(reminderRow.index)
                             }
                         }
@@ -305,14 +318,13 @@ Item {
                     Divider {}
                     GridLayout {
                         Layout.fillWidth: true
-                        columns: page.narrow ? 2 : 4
+                        columns: 4
                         columnSpacing: Theme.gap
                         rowSpacing: Theme.gap
                         SuggestField {
                             id: reminderMatch
                             key: "reminderMatch"
                             Layout.fillWidth: true
-                            Layout.columnSpan: page.narrow ? 2 : 1
                             placeholder: "App or title word"
                             hint: page.logic.reminderMatch
                             onTextChanged: page.logic.reminderInput = text
@@ -328,7 +340,6 @@ Item {
                             editable: true
                         }
                         KText {
-                            Layout.fillWidth: page.narrow
                             text: "minutes a day"
                             color: Theme.muted
                         }
@@ -336,7 +347,6 @@ Item {
                             id: reminderAdd
                             objectName: "addReminderButton"
                             Layout.alignment: Qt.AlignRight
-                            Layout.columnSpan: page.narrow ? 2 : 1
                             text: "Add"
                             glyph: "list-add"
                             variant: "primary"
@@ -365,7 +375,6 @@ Item {
                     SettingRow {
                         title: page.logic.words.deleteOld
                         note: page.logic.words.deleteOldNote
-                        narrow: page.narrow
                         KSelect {
                             objectName: "autoDeleteCombo"
                             Layout.preferredWidth: page.unit * 10
@@ -393,7 +402,7 @@ Item {
                     }
                     GridLayout {
                         Layout.fillWidth: true
-                        columns: page.narrow ? 1 : 2
+                        columns: 2
                         columnSpacing: Theme.gap
                         KField {
                             objectName: "dataPathField"
@@ -512,21 +521,10 @@ Item {
                                     text: excludedRow.modelData
                                     elide: Text.ElideRight
                                 }
-                                KText {
-                                    objectName: "excludedState_" + excludedRow.index
-                                    Layout.fillWidth: true
-                                    visible: page.narrow
-                                    text: excludedRow.match.label
-                                    color: excludedRow.match.open ? Theme.good : Theme.muted
-                                    font.pointSize: Theme.size * 0.9
-                                    font.bold: excludedRow.match.open
-                                    wrapMode: Text.Wrap
-                                }
                             }
                             KText {
                                 objectName: "excludedState_" + excludedRow.index
                                 Layout.preferredWidth: page.unit * 11
-                                visible: !page.narrow
                                 horizontalAlignment: Text.AlignRight
                                 text: excludedRow.match.label
                                 color: excludedRow.match.open ? Theme.good : Theme.muted
@@ -537,7 +535,6 @@ Item {
                                 variant: "ghost"
                                 glyph: "list-remove"
                                 text: "Remove"
-                                display: page.narrow ? T.AbstractButton.IconOnly : T.AbstractButton.TextBesideIcon
                                 onClicked: page.logic.removeExcluded(excludedRow.modelData)
                             }
                         }

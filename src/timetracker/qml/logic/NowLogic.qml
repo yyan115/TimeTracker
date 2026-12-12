@@ -49,8 +49,8 @@ QtObject {
         refreshToday();
     }
 
-    function unmark(start, end, kind) {
-        backend.removeMark(start, end, kind);
+    function unmark(start, end) {
+        backend.removeMarks(start, end);
         refreshToday();
     }
 

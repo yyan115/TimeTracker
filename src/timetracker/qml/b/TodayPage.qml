@@ -13,17 +13,21 @@ Flickable {
     readonly property bool wide: width >= unit * 44
     readonly property var today: logic.today
 
-    contentWidth: width
+    // The narrowest the page is drawn. In a smaller space it scrolls sideways.
+    readonly property int minimumWidth: unit * 38
+
+    contentWidth: Math.max(width, minimumWidth)
     contentHeight: body.implicitHeight + Theme.pad * 3
     clip: true
     boundsBehavior: Flickable.StopAtBounds
     T.ScrollBar.vertical: KScrollBar {}
+    T.ScrollBar.horizontal: KScrollBar {}
 
     ColumnLayout {
         id: body
-        x: (page.width - width) / 2
+        x: (page.contentWidth - width) / 2
         y: Theme.pad * 1.5
-        width: Math.min(page.width - Theme.pad * 3, page.unit * 78)
+        width: Math.min(page.contentWidth - Theme.pad * 3, page.unit * 78)
         spacing: Theme.pad
 
         RowLayout {
@@ -88,7 +92,7 @@ Flickable {
                         property bool elidable: true
                         Layout.fillWidth: true
                         visible: text !== ""
-                        text: page.logic.windows.focused ? page.logic.windows.focused.title : ""
+                        text: page.logic.windows.focused ? page.logic.windows.focused.shownTitle || "" : ""
                         elide: Text.ElideRight
                     }
                     KText {
@@ -110,6 +114,9 @@ Flickable {
                 ? page.today.total + " · Idle " + page.today.idle + (page.today.awaySeconds > 0 ? " · Away " + page.today.away : "")
                 : ""
             detailName: "todayTotal"
+            actionText: dayStrip.zoomed ? "Whole day" : ""
+            actionName: "zoomResetButton"
+            onActionTriggered: dayStrip.resetZoom()
             spacing: Theme.gap
 
             DayStrip {
@@ -117,22 +124,12 @@ Flickable {
                 Layout.fillWidth: true
                 visible: page.today.picture.segments.length > 0
                 picture: page.today.picture
-                onMarkRequested: function (start, end, kind) { page.logic.mark(start, end, kind); }
-                onMarkRemoved: function (start, end, kind) { page.logic.unmark(start, end, kind); }
+                onMenuRequested: function (start, end) { markMenu.openFor(start, end); }
             }
             Legend {
                 Layout.fillWidth: true
                 visible: page.today.picture.segments.length > 0
                 entries: page.today.legend
-            }
-            KText {
-                objectName: "dayNote"
-                Layout.fillWidth: true
-                visible: page.today.picture.segments.length > 0
-                text: dayStrip.note
-                color: Theme.muted
-                font.pointSize: Theme.size * 0.9
-                wrapMode: Text.Wrap
             }
             KText {
                 visible: page.today.picture.segments.length === 0
@@ -234,7 +231,7 @@ Flickable {
                                     property bool elidable: true
                                     Layout.fillWidth: true
                                     visible: text !== ""
-                                    text: modelData.title
+                                    text: modelData.shownTitle || ""
                                     color: Theme.muted
                                     font.pointSize: Theme.size * 0.9
                                     elide: Text.ElideRight
@@ -251,5 +248,17 @@ Flickable {
                 Item { Layout.fillHeight: true }
             }
         }
+    }
+
+    MarkMenu {
+        id: markMenu
+        objectName: "markMenu"
+        logic: page.logic
+        onTimesRequested: function (start, end) { timesDialog.openFor(start, end); }
+    }
+
+    TimesDialog {
+        id: timesDialog
+        logic: page.logic
     }
 }

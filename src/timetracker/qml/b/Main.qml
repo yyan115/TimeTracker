@@ -11,7 +11,7 @@ ApplicationWindow {
     width: 960
     height: 680
     // Wide enough for the side bar and a page at the text size in use, and never wider than the screen.
-    minimumWidth: Math.min(Math.max(720, Math.round(Theme.unit * 36)), Screen.desktopAvailableWidth)
+    minimumWidth: Math.min(Math.round(Theme.unit * 50), Screen.desktopAvailableWidth)
     // Never lower than the side bar needs, which grows with the text size.
     minimumHeight: Math.max(480, side.minimumNeeded)
     visible: true
@@ -84,8 +84,9 @@ ApplicationWindow {
 
         Rail {
             id: side
-            // Wide enough for its words, and never more than a third of the window.
-            Layout.preferredWidth: Math.min(Math.round(Theme.unit * 11.5), Math.round(window.width * 0.33))
+            // One width, whatever the size of the window.
+            Layout.preferredWidth: Math.round(Theme.unit * 11.5)
+            Layout.minimumWidth: Math.round(Theme.unit * 11.5)
             Layout.fillHeight: true
             page: window.page
             logic: nowLogic
@@ -105,7 +106,7 @@ ApplicationWindow {
         }
     }
 
-    RangeDialog {
+    CalendarDialog {
         id: rangeDialog
         onChosen: function (key, label) { window.showPeriod(key, label); }
     }

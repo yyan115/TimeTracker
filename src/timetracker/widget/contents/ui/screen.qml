@@ -19,7 +19,9 @@ Item {
         off: "Outside recording hours", waiting: "Starting", error: "Unavailable",
         stopped: "Recorder not running"
     })
-    readonly property string readCommand: "cat -- \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/time-tracker/status.json\" 2>/dev/null"
+    // One command reads the recorder's status and the window's choice of layout.
+    readonly property string readCommand: "cat -- \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/time-tracker/status.json\" 2>/dev/null; "
+        + "printf '\\n=layout=\\n'; cat -- \"${XDG_CONFIG_HOME:-$HOME/.config}/time-tracker/window.json\" 2>/dev/null"
     readonly property string pauseCommand: "busctl --user call org.timetracker.Recorder /Recorder org.timetracker.Recorder SetPaused b "
 
     function duration(seconds) {
@@ -38,52 +40,56 @@ Item {
         return entry.seconds + Math.max(0, extra);
     }
 
-    // The layout of the window decides the layout of the widget. It is read from
-    // the same file as the window's theme.
+    // The layout of the window decides the layout of the widget. It is saved with
+    // the window's theme.
     property string design: "b"
-    readonly property string designCommand: "cat -- \"${XDG_CONFIG_HOME:-$HOME/.config}/time-tracker/window.json\" 2>/dev/null"
 
-    P5Support.DataSource {
-        engine: "executable"
-        interval: 2000
-        connectedSources: [root.readCommand]
-        onNewData: function (source, data) {
-            root.now = Math.floor(Date.now() / 1000);
-            var parsed = null;
-            if (data["exit code"] === 0 && data.stdout) {
-                try {
-                    parsed = JSON.parse(data.stdout);
-                } catch (error) {
-                    return;  // Keeps the last good reading.
-                }
-            }
-            root.status = parsed;
+    function show(output) {
+        var parts = String(output || "").split("\n=layout=\n");
+        now = Math.floor(Date.now() / 1000);
+        try {
+            status = parts[0].trim() === "" ? null : JSON.parse(parts[0]);
+        } catch (error) {
+            return;  // Keeps the last good reading.
+        }
+        try {
+            var saved = parts[1] && parts[1].trim() !== "" ? JSON.parse(parts[1]) : {};
+            design = saved.design === "a" || saved.design === "c" ? saved.design : "b";
+        } catch (error) {
+            // Keeps the last layout.
         }
     }
 
     P5Support.DataSource {
+        id: reader
         engine: "executable"
-        interval: 5000
-        connectedSources: [root.designCommand]
-        onNewData: function (source, data) {
-            if (data["exit code"] !== 0 || !data.stdout) {
-                root.design = "b";
-                return;
-            }
-            try {
-                var saved = JSON.parse(data.stdout);
-                root.design = saved.design === "a" || saved.design === "c" ? saved.design : "b";
-            } catch (error) {
-                // Keeps the last layout.
-            }
+        interval: 10000  // The recorder writes its status this often.
+        connectedSources: [root.readCommand]
+        onNewData: function (source, data) { root.show(data.stdout); }
+
+        // Reads again without waiting, after a button changed the recorder.
+        function refresh() {
+            disconnectSource(root.readCommand);
+            connectSource(root.readCommand);
         }
+    }
+
+    // Durations count on between readings. No process is started for this.
+    Timer {
+        interval: 1000
+        running: true
+        repeat: true
+        onTriggered: root.now = Math.floor(Date.now() / 1000)
     }
 
     P5Support.DataSource {
         id: runner
         engine: "executable"
         connectedSources: []
-        onNewData: function (source, data) { disconnectSource(source); }
+        onNewData: function (source, data) {
+            disconnectSource(source);
+            reader.refresh();
+        }
         function run(command) { connectSource(command); }
     }
 

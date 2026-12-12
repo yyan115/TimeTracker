@@ -510,7 +510,7 @@ class Backend(QObject):
         """The text and period of a time field for a moment, and the date it falls on."""
         moment = datetime.fromtimestamp(stamp)
         text, period = clock.parts(f"{moment.hour:02d}:{moment.minute:02d}", self._twelve())
-        return {"text": text, "period": period, "date": moment.date().isoformat()}
+        return {"text": text, "period": period, "date": moment.date().isoformat(), "day": history.day_label(moment.date())}
 
     @Slot(str, bool, result="QVariantMap")
     def timeParts(self, value, twelve):
