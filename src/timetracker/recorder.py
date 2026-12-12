@@ -34,24 +34,56 @@ class Totals:
 
     The day files are the source. The row being recorded comes from the engine,
     because the file holds an older copy of it. Time away is credited to no app.
+
+    The window asks for totals every second, so rows that can no longer change
+    are counted once. A row with input among them ends every run before it, which
+    leaves the rows after it to be worked out on their own.
     """
 
     def __init__(self, root):
         self.root = root
-        self._previous = None
+        self.invalidate()
 
-    def credit(self, day, view, current=None, now=0):
-        """Seconds credited to each app, and to each (app, title), on a day."""
-        rows = history.read_day(self.root, day)
-        if current is not None:
-            rows = [r for r in rows if r.start != current.start]
-            rows.append(replace(current, end=max(int(now), current.start)))
-        before = history.read_day(self.root, day - timedelta(days=1))
-        apps, entries = {}, {}
+    def invalidate(self):
+        """Forgets what was counted, after records were removed or settings changed."""
+        self._previous = None
+        self._reader = None
+        self._counted = None  # (key, number of rows, apps, entries)
+
+    @staticmethod
+    def _add(rows, view, apps, entries, before=()):
         for piece in states.credited(states.classify(rows, view.away_seconds, view.marks, before=before)):
             apps[piece.app] = apps.get(piece.app, 0) + piece.seconds
             entry = (piece.app, piece.title)
             entries[entry] = entries.get(entry, 0) + piece.seconds
+
+    def credit(self, day, view, current=None, now=0, reach=3600):
+        """Seconds credited to each app, and to each (app, title), on a day.
+
+        `reach` is how far back, in seconds, the recorder may still revise a row.
+        """
+        path = store.day_path(self.root, day)
+        if self._reader is None or self._reader.path != path:
+            self._reader, self._counted = store.Reader(path), None
+        rows = self._reader.read(reach)
+        key = (path, self._reader.generation, view.away_seconds, tuple(view.marks))
+        if self._counted is None or self._counted[0] != key:
+            self._counted = (key, 0, {}, {})
+        _, counted, apps, entries = self._counted
+        settled = self._reader.settled(reach)
+        while settled > counted and not rows[settled - 1].input:
+            settled -= 1
+        earlier = () if counted else history.read_day(self.root, day - timedelta(days=1))
+        if settled > counted:
+            self._add(rows[counted:settled], view, apps, entries, before=earlier)
+            counted, earlier = settled, ()
+            self._counted = (key, counted, apps, entries)
+        rest = rows[counted:]
+        if current is not None:
+            rest = [r for r in rest if r.start != current.start]
+            rest.append(replace(current, end=max(int(now), current.start)))
+        apps, entries = dict(apps), dict(entries)
+        self._add(rest, view, apps, entries, before=earlier)
         return apps, entries
 
     def latest_before(self, day, view):
@@ -70,9 +102,6 @@ class Totals:
                     break
             self._previous = result
         return self._previous[1], self._previous[2]
-
-    def invalidate(self):
-        self._previous = None
 
 
 @ClassInfo(**{"D-Bus Interface": RECORDER_SERVICE})
@@ -330,7 +359,7 @@ class Recorder(QObject):
             return
         today = self.today(now)
         current = self.engine.current if self.engine.day == today else None
-        _, seconds = self.totals.credit(today, self.view(), current, now)
+        _, seconds = self.totals.credit(today, self.view(), current, now, self.reach())
         state = config.load_state().get("reminded")
         state = state if isinstance(state, dict) and state.get("day") == today.isoformat() else {}
         shown = set(state.get("keys", []))
@@ -351,6 +380,10 @@ class Recorder(QObject):
             self.problems.pop("notify", None)
         else:
             self.problems["notify"] = "Reminders need notify-send, which could not be started."
+
+    def reach(self):
+        """How far back a row may still be revised: the idle limit, with a margin."""
+        return self.settings["idleSeconds"] + 120
 
     def view(self):
         """The away limit and the marks that decide the state of the records."""
@@ -377,7 +410,7 @@ class Recorder(QObject):
             state = "error"
         current = engine.current
         view = self.view()
-        apps, _ = self.totals.credit(today, view, current if engine.day == today else None, now)
+        apps, _ = self.totals.credit(today, view, current if engine.day == today else None, now, self.reach())
         top_day = today
         if state != "recording" and not any(apps.values()):
             earlier, earlier_apps = self.totals.latest_before(today, view)
@@ -475,6 +508,7 @@ class Recorder(QObject):
         if previous["idleSeconds"] != self.settings["idleSeconds"]:
             self.engine.set_active(now)
             self.start_idle()
+            self.totals.invalidate()
         if previous["dayStart"] != self.settings["dayStart"]:
             self.totals.invalidate()
         self.apply_retention()

@@ -2,6 +2,7 @@
 from datetime import date, datetime, timedelta
 import os
 from pathlib import Path
+import random
 import stat
 import unittest
 
@@ -303,6 +304,34 @@ class RecorderTotalTests(support.TemporaryHome):
         lines = exported.read_text().splitlines()[1:]
         credited = sum(int(line.split(",")[2]) for line in lines if not line.endswith(",Away"))
         self.assertEqual(credited, summary["total"])
+
+    def test_totals_counted_bit_by_bit_match_totals_counted_at_once(self):
+        from timetracker.recorder import Totals
+        chance, clock, rows = random.Random(7), at(5), []
+        path = store.day_path(self.data, DAY)
+        kept = Totals(self.data)
+        view = history.View(HOUR, [marks.Mark(at(8), at(9, 30), "here"), marks.Mark(at(12), at(12, 40), "away")])
+        for step in range(400):
+            seconds = chance.choice((5, 40, 200, 900, 2000))
+            typing = chance.random() < 0.6
+            rows.append(rec(clock, seconds, chance.choice(("Editor", "Browser", "Game")), "t", typing))
+            clock += seconds + (chance.random() < 0.05) * 600  # Now and then recording pauses.
+            if not typing and chance.random() < 0.3 and len(rows) > 2:
+                # Idle time is noticed late: rows of the last five minutes lose their input.
+                since = rows[-1].end - 300
+                rows = [r if r.end <= since else store.Row(r.start, r.end, r.app, r.title, r.also, False) for r in rows]
+            path.write_bytes(store.header() + b"".join(store.encode(r) for r in rows))
+            if step % 3 == 0 or step > 390:
+                self.assertEqual(kept.credit(DAY, view, reach=420), Totals(self.data).credit(DAY, view, reach=10**9), step)
+
+    def test_a_removed_entry_is_no_longer_counted(self):
+        from timetracker.recorder import Totals
+        rows = [rec(at(9), 600, "Editor"), rec(at(9, 10), 600, "Game"), rec(at(11), 600, "Browser")]
+        store.day_path(self.data, DAY).write_bytes(store.header() + b"".join(store.encode(r) for r in rows))
+        totals = Totals(self.data)
+        self.assertIn("Game", totals.credit(DAY, history.View(HOUR), reach=420)[0])
+        store.delete_row(self.data, DAY, at(9, 10), "Game", "")
+        self.assertNotIn("Game", totals.credit(DAY, history.View(HOUR), reach=420)[0])
 
     def test_the_latest_earlier_day_leaves_out_time_away(self):
         from timetracker.recorder import Totals

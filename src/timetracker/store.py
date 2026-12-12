@@ -123,6 +123,65 @@ def read_day(root, day):
     return rows
 
 
+class Reader:
+    """The rows of one day file, reading again only the part that can still change.
+
+    The recorder revises rows that ended shortly before the last one. Older rows
+    stay as they are until the file is replaced.
+    """
+
+    def __init__(self, path):
+        self.path = path
+        self.generation = 0  # Changes when the file is read from the start again.
+        self._reset()
+
+    def _reset(self):
+        self.rows = []
+        self.ends = []  # The position in the file after the line of each row.
+        self.signature = None
+        self.inode = None
+        self.generation += 1
+
+    def settled(self, reach):
+        """How many of the first rows ended more than `reach` seconds before the last one."""
+        count = len(self.rows)
+        if count:
+            limit = self.rows[-1].end - reach
+            while count and self.rows[count - 1].end >= limit:
+                count -= 1
+        return count
+
+    def read(self, reach):
+        """All rows of the file. `reach` is how far back, in seconds, a row may still change."""
+        try:
+            status = os.stat(self.path)
+        except FileNotFoundError:
+            if self.signature is not None:
+                self._reset()
+            return self.rows
+        signature = (status.st_mtime_ns, status.st_size, status.st_ino)
+        if signature == self.signature:
+            return self.rows
+        keep = self.settled(reach) if status.st_ino == self.inode else 0
+        position = self.ends[keep - 1] if keep else 0
+        if status.st_size < position:
+            keep, position = 0, 0
+        if not keep:
+            self._reset()
+        del self.rows[keep:]
+        del self.ends[keep:]
+        with open(self.path, "rb") as handle:
+            handle.seek(position)
+            for line in handle:
+                position += len(line)
+                row = _parse(line.decode("utf-8", "replace").rstrip("\n"))
+                if row:
+                    self.rows.append(row)
+                    self.ends.append(position)
+        self.signature, self.inode = signature, status.st_ino
+        return self.rows
+
+
 def find_row(root, start, app, title):
     """The day file that holds an entry, or None."""
     about = date.fromtimestamp(start)
