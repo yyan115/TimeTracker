@@ -3,8 +3,8 @@ from datetime import date, datetime
 import unittest
 
 import support
-from activitylog import config, paths, store
-from activitylog.engine import Engine, Window
+from timetracker import config, paths, store
+from timetracker.engine import Engine, Window
 
 DAY = date(2026, 12, 5)
 START = datetime(2026, 12, 5, 19, 0, 0).timestamp()

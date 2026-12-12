@@ -16,7 +16,7 @@ from . import (APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, VERSION, c
 from .appnames import AppNames
 from .engine import DESKTOP, Engine, Window
 
-KWIN_SCRIPT_NAME = "activity-log-windows"
+KWIN_SCRIPT_NAME = "time-tracker-windows"
 # Read at startup. When the login system stops the program, the AppImage's files
 # can disappear before the recorder has finished, so nothing is read from them later.
 REPORTER = (Path(__file__).parent / "kwin" / "windows.js").read_text(encoding="utf-8")

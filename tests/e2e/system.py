@@ -39,7 +39,7 @@ def image_processes():
     found = []
     for entry in Path("/proc").iterdir():
         try:
-            if (entry.name.isdigit() and (entry / "comm").read_text().startswith("activity-log")
+            if (entry.name.isdigit() and (entry / "comm").read_text().startswith("time-tracker")
                     and marker in (entry / "environ").read_bytes().split(b"\0")):
                 found.append(int(entry.name))
         except OSError:
@@ -83,7 +83,7 @@ for process in servers:
 check("the program's files are gone while the recorder still runs",
       wait_for(lambda: not (image / "usr").exists(), 10) and client.running(), str(image))
 subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
-                "unloadScript", "s", "activity-log-windows"], capture_output=True)
+                "unloadScript", "s", "time-tracker-windows"], capture_output=True)
 pump(14)
 activate("Dungeon")
 pump(3)
@@ -104,7 +104,7 @@ units = paths.data_home().parent / "units"
 units.mkdir(parents=True)
 subprocess.run([str(generator), str(units), str(units), str(units)], check=True,
                env={**os.environ, "XDG_CONFIG_HOME": os.environ["XDG_CONFIG_HOME"], "XDG_CONFIG_DIRS": "/nonexistent"})
-unit = next(units.glob("app-activity*log@autostart.service"), None)
+unit = next(units.glob("app-time*tracker@autostart.service"), None)
 text = unit.read_text() if unit else ""
 line = next((l for l in text.splitlines() if l.startswith("ExecStart=")), "")
 check("7 the login system turns the entry into a service that starts the recorder",

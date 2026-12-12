@@ -20,7 +20,7 @@ from lib import (APPIMAGE, OUT, Pointer, TestWindow, activate, check, client, cl
                  desktop_entry, finish, install_appimage, kwin, paths, pump, run_appimage, screenshot,
                  set_settings, start_recorder, status, stop_recorder, store, today, use_design, wait_for, window_with,
                  windows)
-from activitylog import integration  # noqa: E402
+from timetracker import integration  # noqa: E402
 
 os.environ["APPIMAGE"] = str(APPIMAGE)
 install_appimage()
@@ -59,7 +59,7 @@ def command(*arguments):
 
 def placed():
     return json.loads(integration.plasma(
-        "var out = []; desktops().forEach(function (d) { d.widgets('org.activitylog.widget').forEach(function (w) {"
+        "var out = []; desktops().forEach(function (d) { d.widgets('org.timetracker.widget').forEach(function (w) {"
         " var g = w.geometry; out.push({screen: d.screen, x: g.x, y: g.y, width: g.width, height: g.height}); }); });"
         " print(JSON.stringify(out));"))
 
@@ -118,14 +118,14 @@ widget_shot("paused")
 pointer.click(*pause_at)
 check("8 Resume on the widget resumes", wait_for(lambda: not status()["paused"], 8))
 pump(3)
-check("8 nothing but the widget opened", window_with("Activity Log") is None, str([w["title"] for w in windows()]))
+check("8 nothing but the widget opened", window_with("Time Tracker") is None, str([w["title"] for w in windows()]))
 pointer.click(*open_at)
-opened = wait_for(lambda: window_with("Activity Log"), 30)
+opened = wait_for(lambda: window_with("Time Tracker"), 30)
 check("8 Open on the widget opens the window", opened, f"clicked {open_at}: {[w['title'] for w in windows()]}")
 if opened:
     pump(3)
     screenshot(f"{THEME}-desktop-app-open")
-    close_window("Activity Log")
+    close_window("Time Tracker")
     pump(3)
 
 settings = config.load()
@@ -174,16 +174,16 @@ screenshot(f"{THEME}-desktop-reminder")
 pump(15)
 text = (OUT / f"{THEME}-notifications.log").read_text(errors="replace")
 check("n8 it is sent once, with its title and the app icon",
-      notifications() == 1 and '"Time limit reached"' in text and 'apps/activity-log.svg"' in text
+      notifications() == 1 and '"Time limit reached"' in text and 'apps/time-tracker.svg"' in text
       and 'string "desktop-entry"' in text, f"{notifications()} sent")
 check("n8 the notification service accepted it", status()["problem"] == "", status()["problem"])
 monitor.kill()
 set_settings(reminders=[])
 
 # The real menu entry opens the program, as the application menu would.
-subprocess.Popen(["kstart", "--application", "activity-log"])
-check("8 the application menu entry opens the window", wait_for(lambda: window_with("Activity Log"), 30))
-close_window("Activity Log")
+subprocess.Popen(["kstart", "--application", "time-tracker"])
+check("8 the application menu entry opens the window", wait_for(lambda: window_with("Time Tracker"), 30))
+close_window("Time Tracker")
 pump(3)
 
 stop_recorder()
@@ -191,13 +191,13 @@ pump(5)
 widget_shot("stopped")
 
 print("== Widget removed by hand")
-integration.plasma("desktops().forEach(function (d) { d.widgets('org.activitylog.widget').forEach(function (w) { w.remove(); }); });")
+integration.plasma("desktops().forEach(function (d) { d.widgets('org.timetracker.widget').forEach(function (w) { w.remove(); }); });")
 pump(2)
 check("8 the switch reads off after removing the widget by hand", not integration.widget_enabled())
 program = run_appimage()
-wait_for(lambda: window_with("Activity Log"), 30)
+wait_for(lambda: window_with("Time Tracker"), 30)
 check("12 opening the app then clears the leftover widget files", not integration.widget_dir().exists())
-close_window("Activity Log")
+close_window("Time Tracker")
 program.wait(timeout=30)
 code, output = command("widget", "on")
 pump(3)
@@ -218,16 +218,16 @@ home = Path.home()
 left_over = []
 for path in home.rglob("*"):
     name = str(path.relative_to(home))
-    if path.is_file() and ("activitylog" in name.lower().replace("-", "")) and not name.startswith(
-            (".local/share/activity-log/", ".config/activity-log/")):
+    if path.is_file() and ("timetracker" in name.lower().replace("-", "")) and not name.startswith(
+            (".local/share/time-tracker/", ".config/time-tracker/")):
         left_over.append(name)
 # Plasma keeps its own caches of widgets and windows.
-unexpected = [n for n in left_over if not n.startswith(".cache/") or n.startswith(".cache/activity-log/")]
+unexpected = [n for n in left_over if not n.startswith(".cache/") or n.startswith(".cache/time-tracker/")]
 check("12 nothing of the program remains outside records and settings", not unexpected, str(left_over))
 check("12 records stay", records and sorted(p.name for p in paths.data_dir().glob("*.csv")) == records, str(records))
 
 errors = [line for line in (OUT / "plasmashell.log").read_text(errors="replace").splitlines()
-          if "org.activitylog" in line and ("Error" in line or "error" in line or "TypeError" in line)]
+          if "org.timetracker" in line and ("Error" in line or "error" in line or "TypeError" in line)]
 check("the widget reported no errors", not errors, "; ".join(errors[:3]))
 editor.close()
 game.close()

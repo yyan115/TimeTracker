@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import support
-from activitylog import appearance, appnames, config, history, integration, paths, reminders, store, suggestions
+from timetracker import appearance, appnames, config, history, integration, paths, reminders, store, suggestions
 
 TODAY = date(2026, 12, 5)
 
@@ -74,9 +74,9 @@ class HistoryTests(support.TemporaryHome):
         names = {key: history.export_name(key, TODAY)
                  for key in ("today", "yesterday", "week", "month:2026-11", "day:2026-10-30")}
         self.assertEqual(names, {
-            "today": "activity-2026-12-05.csv", "yesterday": "activity-2026-12-04.csv",
-            "week": "activity-2026-11-29_to_2026-12-05.csv", "month:2026-11": "activity-2026-11.csv",
-            "day:2026-10-30": "activity-2026-10-30.csv"})
+            "today": "time-tracker-2026-12-05.csv", "yesterday": "time-tracker-2026-12-04.csv",
+            "week": "time-tracker-2026-11-29_to_2026-12-05.csv", "month:2026-11": "time-tracker-2026-11.csv",
+            "day:2026-10-30": "time-tracker-2026-10-30.csv"})
 
     def test_one_entry_is_deleted_and_the_other_lines_are_kept(self):
         path = store.day_path(self.data, TODAY)
@@ -122,7 +122,7 @@ class HistoryTests(support.TemporaryHome):
 class TimelineTests(unittest.TestCase):
     def test_rows_after_midnight_stay_under_their_day(self):
         from PySide6.QtCore import Qt
-        from activitylog.app import TimelineModel
+        from timetracker.app import TimelineModel
         model = TimelineModel()
         model.set_rows([row(TODAY, 23, 0, 60, "Game"), row(TODAY + timedelta(days=1), 1, 30, 60, "Game")], "04:00")
         day = Qt.ItemDataRole.UserRole + model.ROLES.index("day")
@@ -132,7 +132,7 @@ class TimelineTests(unittest.TestCase):
 class ReporterTests(support.TemporaryHome):
     def test_a_reporter_that_stays_silent_is_loaded_again(self):
         from PySide6.QtCore import QCoreApplication
-        from activitylog import recorder as module
+        from timetracker import recorder as module
         self.application = QCoreApplication.instance() or QCoreApplication([])
         recorder = module.Recorder(self.application)
         calls, loaded = [], [False]
@@ -171,8 +171,8 @@ class RecorderRequestTests(support.TemporaryHome):
     def setUp(self):
         super().setUp()
         from PySide6.QtCore import QCoreApplication
-        from activitylog import recorder as module
-        from activitylog.engine import Window
+        from timetracker import recorder as module
+        from timetracker.engine import Window
         self.application = QCoreApplication.instance() or QCoreApplication([])
         self.recorder = module.Recorder(self.application)
         self.recorder.publish = lambda immediately: None
@@ -331,8 +331,8 @@ class SuggestionTests(support.TemporaryHome):
 class ExclusionStateTests(support.TemporaryHome):
     def test_matches_are_reported_remembered_and_forgotten_with_their_entry(self):
         from PySide6.QtCore import QCoreApplication
-        from activitylog import recorder as module
-        from activitylog.engine import Window
+        from timetracker import recorder as module
+        from timetracker.engine import Window
         self.application = QCoreApplication.instance() or QCoreApplication([])
         recorder = module.Recorder(self.application)
         recorder.publish = lambda immediately: None
@@ -381,7 +381,7 @@ class SandboxTests(unittest.TestCase):
         code = """
 import socket, sys, threading
 sys.path.insert(0, sys.argv[1])
-from activitylog import sandbox
+from timetracker import sandbox
 sandbox.block_network()
 def attempt(family, kind):
     try:
@@ -426,10 +426,10 @@ class SwitchTests(support.TemporaryHome):
 
     def test_entries_follow_a_moved_program_file(self):
         integration.set_autostart(True)
-        os.environ["APPIMAGE"] = "/elsewhere/activity-log.appimage"
+        os.environ["APPIMAGE"] = "/elsewhere/time-tracker.appimage"
         integration.refresh()
-        self.assertIn("/elsewhere/activity-log.appimage", integration.autostart_file().read_text())
-        self.assertIn("/elsewhere/activity-log.appimage", integration.menu_file().read_text())
+        self.assertIn("/elsewhere/time-tracker.appimage", integration.autostart_file().read_text())
+        self.assertIn("/elsewhere/time-tracker.appimage", integration.menu_file().read_text())
 
     @unittest.skipUnless(os.path.exists("/usr/bin/desktop-file-validate"), "validator not installed")
     def test_entries_are_valid_desktop_files(self):

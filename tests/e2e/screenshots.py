@@ -20,7 +20,7 @@ qt_application = QApplication(sys.argv[:1])
 
 from lib import (APPIMAGE, OUT, TestWindow, activate, check, finish, install_appimage, paths, pump,  # noqa: E402
                  set_settings, start_recorder, stop_recorder, today, use_design)
-from activitylog import app as gui, marks, store  # noqa: E402
+from timetracker import app as gui, marks, store  # noqa: E402
 import design  # noqa: E402
 import sample  # noqa: E402
 import uikit  # noqa: E402

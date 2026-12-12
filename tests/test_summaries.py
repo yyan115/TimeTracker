@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 import support
-from activitylog import appcolors, appicons, history, paths, store
+from timetracker import appcolors, appicons, history, paths, store
 
 TODAY = date(2026, 12, 5)
 
@@ -133,12 +133,12 @@ class IconTests(support.TemporaryHome):
         icons = appicons.AppIcons("own.svg", [directory])
         self.assertEqual(icons.icon("Editor Pro"), "accessories-text-editor")
         self.assertEqual(icons.icon("Plain"), appicons.FALLBACK)
-        self.assertEqual(icons.icon("Activity Log"), "own.svg")
+        self.assertEqual(icons.icon("Time Tracker"), "own.svg")
 
 
 class DayPictureTests(support.TemporaryHome):
     def test_the_bare_desktop_is_never_the_longest_stretch(self):
-        from activitylog import app
+        from timetracker import app
         rows = [row(TODAY, 9, 0, 3600, "Desktop"), row(TODAY, 10, 0, 60, "Editor")]
         picture = app.Backend()._day_picture(rows, TODAY)
         self.assertEqual(picture["longest"]["app"], "Editor")
@@ -147,7 +147,7 @@ class DayPictureTests(support.TemporaryHome):
 
 class LayoutTests(support.TemporaryHome):
     def test_the_layout_defaults_to_b_and_ignores_unknown_values(self):
-        from activitylog import appearance
+        from timetracker import appearance
         self.assertEqual(appearance.saved_design(), "b")
         appearance.save_design("c")
         self.assertEqual(appearance.saved_design(), "c")
@@ -157,7 +157,7 @@ class LayoutTests(support.TemporaryHome):
         self.assertEqual(appearance.saved_design(), "b")
 
     def test_saving_the_layout_keeps_the_theme_and_the_text_size(self):
-        from activitylog import appearance
+        from timetracker import appearance
         paths.ensure_private(paths.config_dir())
         (paths.config_dir() / "window.json").write_text('{"theme": "dark", "zoom": 1.5}')
         appearance.save_design("a")
@@ -166,7 +166,7 @@ class LayoutTests(support.TemporaryHome):
 
     def test_choosing_a_layout_asks_for_a_restart_once(self):
         from PySide6.QtGui import QFont
-        from activitylog import appearance
+        from timetracker import appearance
 
         class Stub:
             def font(self):
@@ -186,15 +186,15 @@ class LayoutTests(support.TemporaryHome):
         self.assertEqual((asked, appearance.saved_design()), (["a"], "a"))
 
     def test_settings_does_not_offer_the_choice_of_layout_unless_asked(self):
-        from activitylog import appearance
+        from timetracker import appearance
         self.assertFalse(appearance.OFFER_LAYOUTS)
-        done = subprocess.run([sys.executable, "-P", "-c", "from activitylog import appearance; print(appearance.OFFER_LAYOUTS)"],
+        done = subprocess.run([sys.executable, "-P", "-c", "from timetracker import appearance; print(appearance.OFFER_LAYOUTS)"],
                               capture_output=True, text=True,
-                              env={**os.environ, "ACTIVITY_LOG_LAYOUTS": "1", "PYTHONPATH": str(support.SOURCE)})
+                              env={**os.environ, "TIME_TRACKER_LAYOUTS": "1", "PYTHONPATH": str(support.SOURCE)})
         self.assertEqual(done.stdout.strip(), "True", done.stderr)
 
     def test_the_command_line_switch_changes_only_known_layouts(self):
-        from activitylog import appearance
+        from timetracker import appearance
         done = subprocess.run([sys.executable, "-P", str(support.SOURCE / "main.py"), "layout", "x"],
                               capture_output=True, text=True, env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
         self.assertEqual(done.returncode, 2)

@@ -10,7 +10,7 @@ import shutil
 import subprocess
 
 from lib import OUT, check, finish, pump, screenshot, wait_for
-from activitylog import integration
+from timetracker import integration
 
 new = Path(os.environ["AL_NEW"])
 programs = Path.home() / "AppImages"
@@ -20,10 +20,10 @@ for name in ("old", "new"):
     (programs / f"{name}.appimage").chmod(0o755)
 # The next version: the same program with another heading in its widget.
 subprocess.run([str(programs / "new.appimage"), "--appimage-extract"], cwd=programs, capture_output=True, check=True)
-screen = programs / "squashfs-root/usr/lib/activity-log/activitylog/widget/contents/ui/screen.qml"
+screen = programs / "squashfs-root/usr/lib/time-tracker/timetracker/widget/contents/ui/screen.qml"
 text = screen.read_text()
-assert text.count('text: "Activity"') == 1
-screen.write_text(text.replace('text: "Activity"', 'text: "Activity changed"'))
+assert text.count('text: "Time Tracker"') == 1
+screen.write_text(text.replace('text: "Time Tracker"', 'text: "Time Tracker changed"'))
 changed = programs / "squashfs-root/AppRun"
 
 activity_service = subprocess.Popen(["/usr/libexec/kactivitymanagerd"], stdout=subprocess.DEVNULL,
@@ -46,7 +46,7 @@ pump(8)
 
 def widget_picture(name):
     where = json.loads(integration.plasma(
-        "var out = []; desktops().forEach(function (d) { d.widgets('org.activitylog.widget').forEach(function (w) {"
+        "var out = []; desktops().forEach(function (d) { d.widgets('org.timetracker.widget').forEach(function (w) {"
         " var g = w.geometry; var s = screenGeometry(d.screen); out.push({x: s.x + g.x, y: s.y + g.y, "
         "width: g.width, height: g.height}); }); }); print(JSON.stringify(out));"))[0]
     full = screenshot(f"cache-{name}-desktop")

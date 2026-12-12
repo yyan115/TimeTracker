@@ -270,11 +270,11 @@ def export_name(key, today):
     """The suggested file name for an export, naming the dates it covers."""
     kind, _, value = key.partition(":")
     if kind in ("month", "day"):
-        return f"activity-{value}.csv"
+        return f"time-tracker-{value}.csv"
     if kind == "range":
-        return f"activity-{value.replace(':', '_to_')}.csv"
+        return f"time-tracker-{value.replace(':', '_to_')}.csv"
     spans = {"today": [today], "yesterday": [today - timedelta(days=1)], "week": [today - timedelta(days=6), today]}
-    return "activity-" + "_to_".join(d.isoformat() for d in spans.get(key, [today])) + ".csv"
+    return "time-tracker-" + "_to_".join(d.isoformat() for d in spans.get(key, [today])) + ".csv"
 
 
 def export(rows, destination):

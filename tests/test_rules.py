@@ -3,7 +3,7 @@ from datetime import date, datetime
 import unittest
 
 import support
-from activitylog import config, schedule, titles
+from timetracker import config, schedule, titles
 
 
 class TitleTests(unittest.TestCase):

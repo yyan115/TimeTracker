@@ -33,7 +33,7 @@ run layout python3 tests/e2e/session.py tests/e2e/layout.py --width 3440 --heigh
 run system python3 tests/e2e/session.py tests/e2e/system.py --xwayland
 run scripts python3 tests/e2e/session.py tests/e2e/scripts.py
 # No program error or screen warning may appear in any log, even where every check passed.
-noise="$(grep -hE 'Traceback|recursive rearrange|Binding loop|activitylog/[^ ]*\.qml:[0-9]+|\.mount_[^ ]*\.qml:[0-9]+' \
+noise="$(grep -hE 'Traceback|recursive rearrange|Binding loop|timetracker/[^ ]*\.qml:[0-9]+|\.mount_[^ ]*\.qml:[0-9]+' \
     build/e2e/*.log 2>/dev/null | sort | uniq -c | head -10)"
 if [[ -n "$noise" ]]; then
     echo "FAIL  errors or warnings in the logs"

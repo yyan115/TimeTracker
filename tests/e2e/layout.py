@@ -25,14 +25,14 @@ screen_warnings = []
 
 def record_message(mode, context, message):
     if ".qml" in message or ".qml" in (context.file or "") or "recursive rearrange" in message:
-        screen_warnings.append(message.split("activitylog/")[-1])
+        screen_warnings.append(message.split("timetracker/")[-1])
     sys.stderr.write(message + "\n")
 
 
 qInstallMessageHandler(record_message)
 
 from lib import (APPIMAGE, OUT, TestWindow, activate, check, finish, install_appimage, pump, set_settings, start_recorder, stop_recorder, today, use_design)
-from activitylog import app as gui  # noqa: E402
+from timetracker import app as gui  # noqa: E402
 import audit  # noqa: E402
 import design  # noqa: E402
 import sample  # noqa: E402

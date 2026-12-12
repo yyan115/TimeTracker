@@ -1,4 +1,4 @@
-// Reports the open windows to the Activity Log recorder.
+// Reports the open windows to the Time Tracker recorder.
 // Loaded into KWin by the recorder and unloaded when it exits.
 
 function describe(window, activeId) {
@@ -24,7 +24,7 @@ function report(removed) {
             windows.push(describe(window, activeId));
         }
     });
-    callDBus("org.activitylog.Recorder", "/Recorder", "org.activitylog.Recorder",
+    callDBus("org.timetracker.Recorder", "/Recorder", "org.timetracker.Recorder",
              "Windows", JSON.stringify(windows));
 }
 

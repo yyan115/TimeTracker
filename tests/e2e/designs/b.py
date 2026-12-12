@@ -5,7 +5,7 @@ Each design has its own copy of this file. It only opens pages and scrolls.
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 
-from activitylog import marks
+from timetracker import marks
 from lib import OUT, paths, pump
 import uikit
 from uikit import anywhere, click, find, label, press, scroll_into_view, scroll_to_end
@@ -342,7 +342,7 @@ def away_checks(check, backend, day):
 
 
 def _text(seconds):
-    from activitylog import history
+    from timetracker import history
     return history.format_duration(seconds)
 
 

@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Activity Log
+Name=Time Tracker
 Comment=Record of the windows you use
 Exec=AppRun
-Icon=activity-log
+Icon=time-tracker
 Categories=Utility;
 Terminal=false
-StartupWMClass=activity-log
+StartupWMClass=time-tracker

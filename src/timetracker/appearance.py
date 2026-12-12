@@ -16,10 +16,10 @@ THEMES = ("system", "light", "dark")
 # dashboard and the KDE style share one widget, and the compact layout has its own.
 DESIGNS = ("a", "b", "c")
 DEFAULT_DESIGN = "b"
-# Settings does not offer the choice. ACTIVITY_LOG_LAYOUTS=1 shows it, and the command
-# `activity-log.appimage layout a|b|c` always works. An open window starts again with the layout.
+# Settings does not offer the choice. TIME_TRACKER_LAYOUTS=1 shows it, and the command
+# `time-tracker.appimage layout a|b|c` always works. An open window starts again with the layout.
 # Set this to True to offer the choice to everyone.
-OFFER_LAYOUTS = os.environ.get("ACTIVITY_LOG_LAYOUTS") == "1"
+OFFER_LAYOUTS = os.environ.get("TIME_TRACKER_LAYOUTS") == "1"
 SCHEMES = {name: Path(f"/usr/share/color-schemes/Breeze{name.title()}.colors") for name in ("light", "dark")}
 ZOOM_LEVELS = (0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0)
 WHEEL_STEP = 120  # One notch of a mouse wheel, in eighths of a degree.

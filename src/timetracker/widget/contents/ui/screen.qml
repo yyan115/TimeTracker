@@ -19,8 +19,8 @@ Item {
         off: "Outside recording hours", waiting: "Starting", error: "Unavailable",
         stopped: "Recorder not running"
     })
-    readonly property string readCommand: "cat -- \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/activity-log/status.json\" 2>/dev/null"
-    readonly property string pauseCommand: "busctl --user call org.activitylog.Recorder /Recorder org.activitylog.Recorder SetPaused b "
+    readonly property string readCommand: "cat -- \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/time-tracker/status.json\" 2>/dev/null"
+    readonly property string pauseCommand: "busctl --user call org.timetracker.Recorder /Recorder org.timetracker.Recorder SetPaused b "
 
     function duration(seconds) {
         seconds = Math.max(0, Math.floor(seconds));
@@ -41,7 +41,7 @@ Item {
     // The layout of the window decides the layout of the widget. It is read from
     // the same file as the window's theme.
     property string design: "b"
-    readonly property string designCommand: "cat -- \"${XDG_CONFIG_HOME:-$HOME/.config}/activity-log/window.json\" 2>/dev/null"
+    readonly property string designCommand: "cat -- \"${XDG_CONFIG_HOME:-$HOME/.config}/time-tracker/window.json\" 2>/dev/null"
 
     P5Support.DataSource {
         engine: "executable"
@@ -106,7 +106,7 @@ Item {
                     Kirigami.Heading {
                         Layout.fillWidth: true
                         level: 3
-                        text: "Activity"
+                        text: "Time Tracker"
                     }
                     Rectangle {
                         implicitWidth: Kirigami.Units.gridUnit * 0.5
@@ -208,7 +208,7 @@ Item {
                     PlasmaComponents.Button {
                         text: "Open"
                         icon.name: "window-new"
-                        onClicked: runner.run("kstart --application activity-log")
+                        onClicked: runner.run("kstart --application time-tracker")
                     }
                 }
             }
@@ -331,7 +331,7 @@ Item {
                     PlasmaComponents.Button {
                         text: "Open"
                         icon.name: "window-new"
-                        onClicked: runner.run("kstart --application activity-log")
+                        onClicked: runner.run("kstart --application time-tracker")
                     }
                 }
             }

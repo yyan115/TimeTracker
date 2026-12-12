@@ -2,7 +2,7 @@
 import os
 from pathlib import Path
 
-NAME = "activity-log"
+NAME = "time-tracker"
 
 
 def _xdg(variable, default):

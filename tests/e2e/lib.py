@@ -15,9 +15,9 @@ OUT = Path(os.environ["AL_OUT"])
 BASE = Path(os.environ["AL_BASE"])
 sys.path.insert(0, str(ROOT / "src"))
 
-from activitylog import client, config, paths, schedule, store, wayland  # noqa: E402
+from timetracker import client, config, paths, schedule, store, wayland  # noqa: E402
 
-APPIMAGE = Path.home() / "AppImages" / "activity-log.appimage"
+APPIMAGE = Path.home() / "AppImages" / "time-tracker.appimage"
 application = QCoreApplication.instance() or QCoreApplication([])
 failures = []
 passes = []
@@ -54,7 +54,7 @@ def wait_for(predicate, timeout=20, interval=0.2):
 
 def install_appimage():
     APPIMAGE.parent.mkdir(parents=True, exist_ok=True)
-    APPIMAGE.write_bytes((ROOT / "build" / "activity-log.appimage").read_bytes())
+    APPIMAGE.write_bytes((ROOT / "build" / "time-tracker.appimage").read_bytes())
     APPIMAGE.chmod(0o755)
 
 
@@ -87,7 +87,7 @@ def recorder_pid():
     find a recorder running on the real desktop.
     """
     reply = subprocess.run(["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
-                            "org.freedesktop.DBus", "GetConnectionUnixProcessID", "s", "org.activitylog.Recorder"],
+                            "org.freedesktop.DBus", "GetConnectionUnixProcessID", "s", "org.timetracker.Recorder"],
                            capture_output=True, text=True, check=True)
     pid = int(reply.stdout.split()[1])
     environment = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
@@ -97,7 +97,7 @@ def recorder_pid():
 
 def use_design():
     """Saves the layout named by AL_DESIGN, so that the window starts with it."""
-    from activitylog import appearance
+    from timetracker import appearance
     appearance.save_design(os.environ.get("AL_DESIGN", "b"))
 
 

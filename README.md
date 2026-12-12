@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="src/activitylog/icon.svg" width="96" alt="Activity Log icon">
+  <img src="src/timetracker/icon.svg" width="96" alt="Time Tracker icon">
 </p>
 
-<h1 align="center">Activity Log</h1>
+<h1 align="center">Time Tracker</h1>
 
 <p align="center">A private record of the windows you use on a KDE Plasma desktop.</p>
 
-Activity Log saves which app and window title were in front, for how long, and which other apps were open. Everything stays on your computer. The recorder cannot open network connections, and there is no account, analytics or browser extension.
+Time Tracker saves which app and window title were in front, for how long, and which other apps were open. Everything stays on your computer. The recorder cannot open network connections, and there is no account, analytics or browser extension.
 
 <p align="center">
   <img src="docs/screenshots/today.png" width="48%" alt="Today, with the day as a colored bar and the apps used">
@@ -19,13 +19,13 @@ Activity Log saves which app and window title were in front, for how long, and w
 
 ## Install
 
-Activity Log needs KDE Plasma 6 on Wayland, Python 3 with PySide6 (on Fedora, `python3-pyside6`) and libseccomp. It is tested on Fedora.
+Time Tracker needs KDE Plasma 6 on Wayland, Python 3 with PySide6 (on Fedora, `python3-pyside6`) and libseccomp. It is tested on Fedora.
 
-Download `activity-log.appimage` from the newest release, make it executable and run it:
+Download `time-tracker.appimage` from the newest release, make it executable and run it:
 
 ```sh
-chmod +x activity-log.appimage
-./activity-log.appimage
+chmod +x time-tracker.appimage
+./time-tracker.appimage
 ```
 
 The recorder starts with the window and keeps running after the window is closed. To record after every sign-in, turn on **Launch at login** in Settings. **Desktop widget** adds a small status widget to the top right of the rightmost screen. It is an ordinary Plasma widget, so it can be moved afterwards.
@@ -56,7 +56,7 @@ Text size changes with Ctrl + scroll, Ctrl + plus and Ctrl + minus. Ctrl + 0 res
 
 ## Records
 
-`~/.local/share/activity-log/YYYY-MM-DD.csv`, one file per day.
+`~/.local/share/time-tracker/YYYY-MM-DD.csv`, one file per day.
 
 | Column | Meaning |
 |---|---|
@@ -67,7 +67,7 @@ Text size changes with Ctrl + scroll, Ctrl + plus and Ctrl + minus. Ctrl + 0 res
 | Also open | Other applications with an open window |
 | Input | `No` when there was no mouse or keyboard input |
 
-A day starts at 04:00 by default. The marks you set are in `marks.csv` in the same folder. Settings are in `~/.config/activity-log/settings.json`. Beside it, `window.json` holds theme and text size, and `colors.json` the chart color of each app.
+A day starts at 04:00 by default. The marks you set are in `marks.csv` in the same folder. Settings are in `~/.config/time-tracker/settings.json`. Beside it, `window.json` holds theme and text size, and `colors.json` the chart color of each app.
 
 ## Privacy
 
@@ -102,7 +102,7 @@ The window has three layouts, `qml/a`, `qml/b` and `qml/c`. The dashboard, `b`, 
 ## Development
 
 ```sh
-./build.sh                                              # build/activity-log.appimage
+./build.sh                                              # build/time-tracker.appimage
 python3 -m unittest discover -s tests -t tests          # unit tests
 ./tests/run-all.sh                                      # build and every test
 python3 tests/e2e/session.py tests/e2e/ui.py            # the window, in a hidden desktop

@@ -22,14 +22,14 @@ desktop_entry("test.game", "Game")
 
 print("== Opening the program")
 program = run_appimage()
-check("1 running the AppImage opens the window", wait_for(lambda: window_with("Activity Log"), 30))
+check("1 running the AppImage opens the window", wait_for(lambda: window_with("Time Tracker"), 30))
 check("1 opening the window starts the recorder", wait_for(client.running))
 pid = recorder_pid()
 second = run_appimage()
 second.wait(timeout=30)
 check("1 a second launch does not open a second window",
-      len([w for w in windows() if "Activity Log" in w["title"]]) == 1)
-close_window("Activity Log")
+      len([w for w in windows() if "Time Tracker" in w["title"]]) == 1)
+close_window("Time Tracker")
 program.wait(timeout=30)
 pump(2)
 check("recorder keeps running after the window is closed", client.running() and recorder_pid() == pid)
@@ -248,7 +248,7 @@ yesterday.unlink(missing_ok=True)
 print("== Window manager restart of the reporter")
 kwin("return true;")
 subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
-                "unloadScript", "s", "activity-log-windows"], capture_output=True)
+                "unloadScript", "s", "time-tracker-windows"], capture_output=True)
 pump(13)
 clear_rows()
 activate("Level 1")
@@ -259,7 +259,7 @@ print("== Stopping")
 stopped_at = time.time()
 stop_recorder()
 loaded = subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
-                         "isScriptLoaded", "s", "activity-log-windows"], capture_output=True, text=True).stdout
+                         "isScriptLoaded", "s", "time-tracker-windows"], capture_output=True, text=True).stdout
 check("stopping unloads the window reporter and removes the status file",
       loaded.strip() == "b false" and not (paths.runtime_dir() / "status.json").exists(), loaded.strip())
 check("stopping completes the last row", abs(rows()[-1].end - stopped_at) <= 2)

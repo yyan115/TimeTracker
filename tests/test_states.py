@@ -6,7 +6,7 @@ import stat
 import unittest
 
 import support
-from activitylog import config, history, marks, paths, states, store
+from timetracker import config, history, marks, paths, states, store
 
 DAY = date(2026, 12, 5)
 HOUR = 3600
@@ -215,9 +215,9 @@ class ViewTests(support.TemporaryHome):
 
 class ProgramTests(unittest.TestCase):
     def test_the_program_has_no_preview_mode(self):
-        import activitylog
-        self.assertFalse(hasattr(activitylog, "PREVIEW"))
-        self.assertFalse((Path(activitylog.__file__).parent / "preview").exists())
+        import timetracker
+        self.assertFalse(hasattr(timetracker, "PREVIEW"))
+        self.assertFalse((Path(timetracker.__file__).parent / "preview").exists())
 
 
 class RangeTests(support.TemporaryHome):
@@ -242,7 +242,7 @@ class RangeTests(support.TemporaryHome):
         self.assertEqual((days[0], days[-1], len(days)), (DAY - timedelta(days=3), DAY, 4))
 
     def test_the_export_of_a_range_names_both_dates(self):
-        self.assertEqual(history.export_name("range:2026-11-29:2026-12-05", DAY), "activity-2026-11-29_to_2026-12-05.csv")
+        self.assertEqual(history.export_name("range:2026-11-29:2026-12-05", DAY), "time-tracker-2026-11-29_to_2026-12-05.csv")
 
     def test_labels_name_the_year_once_when_it_is_shared(self):
         self.assertEqual(history.range_label(date(2026, 11, 29), date(2026, 12, 5)), "29 Nov to 5 Dec 2026")
@@ -264,7 +264,7 @@ class RecorderTotalTests(support.TemporaryHome):
         self.data = paths.ensure_private(paths.data_dir())
 
     def test_the_recorder_credits_no_app_for_time_away_and_includes_the_row_being_recorded(self):
-        from activitylog.recorder import Totals
+        from timetracker.recorder import Totals
         earlier = [rec(at(9), 600), rec(at(9, 10), 2 * HOUR, "Terminal", input=False)]
         store.day_path(self.data, DAY).write_bytes(store.header() + b"".join(store.encode(r) for r in earlier))
         live = rec(at(11, 10), 0, "Editor", "now")
@@ -276,7 +276,7 @@ class RecorderTotalTests(support.TemporaryHome):
         self.assertEqual(apps, {"Editor": 900, "Terminal": HOUR})
 
     def test_the_file_copy_of_the_row_being_recorded_is_not_counted_twice(self):
-        from activitylog.recorder import Totals
+        from timetracker.recorder import Totals
         rows = [rec(at(9), 600), rec(at(9, 10), 120, "Editor", "now")]
         store.day_path(self.data, DAY).write_bytes(store.header() + b"".join(store.encode(r) for r in rows))
         live = rec(at(9, 10), 300, "Editor", "now")
@@ -284,7 +284,7 @@ class RecorderTotalTests(support.TemporaryHome):
         self.assertEqual(apps, {"Editor": 900})
 
     def test_the_window_and_the_recorder_give_the_same_totals_with_away_time_and_marks(self):
-        from activitylog.recorder import Totals
+        from timetracker.recorder import Totals
         rows = [rec(at(9), 1800, "Editor", "a"), rec(at(9, 30), 3 * HOUR, "Terminal", "t", input=False),
                 rec(at(12, 30), 1200, "Editor", "a"), rec(at(12, 50), 900, "Browser", "v", input=False),
                 rec(at(13, 5), 600, "Game", "g")]
@@ -305,7 +305,7 @@ class RecorderTotalTests(support.TemporaryHome):
         self.assertEqual(credited, summary["total"])
 
     def test_the_latest_earlier_day_leaves_out_time_away(self):
-        from activitylog.recorder import Totals
+        from timetracker.recorder import Totals
         rows = [rec(at(9, day=DAY - timedelta(days=1)), 600),
                 rec(at(9, 10, day=DAY - timedelta(days=1)), 3 * HOUR, "Terminal", input=False)]
         store.day_path(self.data, DAY - timedelta(days=1)).write_bytes(

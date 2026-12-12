@@ -14,7 +14,7 @@ from PySide6.QtWidgets import QApplication
 THEME = os.environ.get("AL_THEME", "light")
 # The window does not offer the choice of layout unless asked to. AL_LAYOUTS=1 asks.
 if os.environ.get("AL_LAYOUTS") == "1":
-    os.environ["ACTIVITY_LOG_LAYOUTS"] = "1"
+    os.environ["TIME_TRACKER_LAYOUTS"] = "1"
 config_home = Path(os.environ["XDG_CONFIG_HOME"])
 config_home.mkdir(parents=True, exist_ok=True)
 scheme = "BreezeDark" if THEME == "dark" else "BreezeLight"
@@ -29,7 +29,7 @@ screen_warnings = []
 
 def record_message(mode, context, message):
     if ".qml" in message or ".qml" in (context.file or "") or "recursive rearrange" in message:
-        screen_warnings.append(message.split("activitylog/")[-1])
+        screen_warnings.append(message.split("timetracker/")[-1])
     sys.stderr.write(message + "\n")
 
 
@@ -41,7 +41,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from lib import (APPIMAGE, OUT, Pointer, TestWindow, close_window, screenshot, activate, check, client, config, desktop_entry, finish,  # noqa: E402
                  install_appimage, paths, pump, set_settings, start_recorder, status, stop_recorder, store, today,
                  use_design, wait_for, window_with, windows)
-from activitylog import app as gui, integration  # noqa: E402
+from timetracker import app as gui, integration  # noqa: E402
 import design  # noqa: E402
 import uikit  # noqa: E402
 from uikit import anywhere, click, find, items, label, press, texts  # noqa: E402
@@ -138,8 +138,8 @@ timeline = backend.timeline
 
 print("== Now")
 check("7 state reads Recording", label("stateLabel") == "Recording", label("stateLabel"))
-# The Activity Log window itself has focus once it opens.
-check("7 the focused window is shown", label("focusedApp") == "Activity Log", label("focusedApp"))
+# The Time Tracker window itself has focus once it opens.
+check("7 the focused window is shown", label("focusedApp") == "Time Tracker", label("focusedApp"))
 shown = texts()
 check("7 other open windows are listed",
       all(t in shown for t in ("Editor", "Game", "Chat", "Space Quest, level 12")), str(shown)[:300])
@@ -257,7 +257,7 @@ check("7 clearing the search restores the rows", timeline.rowCount() == len(SAMP
 
 documents = Path.home() / "Documents"
 documents.mkdir(exist_ok=True)
-target = documents / f"activity-{(base - timedelta(days=1)).isoformat()}.csv"
+target = documents / f"time-tracker-{(base - timedelta(days=1)).isoformat()}.csv"
 before = {w["title"] for w in windows()}
 click("exportButton")
 dialog = wait_for(lambda: [w for w in windows() if w["title"] not in before], 20)
@@ -433,7 +433,7 @@ print("== Text size")
 appearance = engine.rootContext().contextProperty("appearance")
 keys = Pointer()
 CTRL, PLUS, MINUS, ZERO = 29, 13, 12, 11
-frame = window_with("Activity Log")
+frame = window_with("Time Tracker")
 keys.move(frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2)
 design.open_page("now")
 
@@ -468,7 +468,7 @@ keys.scroll(-2)
 pump(0.5)
 check("n2 scrolling without Ctrl changes nothing", appearance.property("zoom") == 1.25)
 check("n2 the size is saved", saved_window()["zoom"] == 1.25)
-from activitylog.appearance import Appearance  # noqa: E402
+from timetracker.appearance import Appearance  # noqa: E402
 check("n2 a new window starts with the saved size", Appearance(qt_application).property("zoom") == 1.25)
 def covered(bar_name, cell_names):
     """Cells whose right end lies under a visible scroll bar."""
@@ -761,7 +761,7 @@ before = {w["title"] for w in windows()}
 design.reveal("openFolderButton")
 click("openFolderButton")
 opened = wait_for(lambda: [w for w in windows() if w["title"] not in before], 20)
-check("7 Open folder opens the data location", opened and "activity-log" in opened[0]["title"],
+check("7 Open folder opens the data location", opened and "time-tracker" in opened[0]["title"],
       str([w["title"] for w in opened or []]))
 for item in opened or []:
     close_window(item["title"])
