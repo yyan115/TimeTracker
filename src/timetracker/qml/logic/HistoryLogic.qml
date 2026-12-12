@@ -14,7 +14,7 @@ QtObject {
                              chart: { days: [], highest: 0 } })
     property string message: ""
     // The timeline entry that a delete or exclude request refers to.
-    property var entry: ({ stamp: "", app: "", title: "", text: "", shownTitle: "", when: "", startTime: 0, endTime: 0 })
+    property var entry: ({ stamp: "", app: "", title: "", shownTitle: "", when: "", startTime: 0, endTime: 0 })
 
     readonly property ListModel periods: ListModel {}
 
@@ -114,15 +114,5 @@ QtObject {
 
     function exclude(phrase) {
         message = backend.addExclusion(phrase).message;
-    }
-
-    // What a timeline entry's menu and delete dialog need. A layout adds what only it shows as `more`.
-    function describe(start, end, app, title, stamp, more) {
-        var entry = { stamp: stamp, app: app, title: title,
-                      text: start + " to " + end + ", " + app + (title ? ": " + title : "") };
-        for (var key in more) {
-            entry[key] = more[key];
-        }
-        return entry;
     }
 }

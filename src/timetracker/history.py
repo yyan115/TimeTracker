@@ -151,26 +151,21 @@ def state_of(row):
     return getattr(row, "state", None) or (states.ACTIVE if row.input else states.IDLE)
 
 
-def summarize(rows, search=""):
+def summarize(rows):
     """Totals per app, with the titles inside each app.
 
-    `focused` is time in front, `idle` is the part of it without mouse or
-    keyboard input, and `background` is time open behind another app. Time
-    away is credited to no app and counted apart. With a search, background
-    time is not counted because the rows are filtered.
+    `focused` is time in front, and `idle` is the part of it without mouse or
+    keyboard input. Time away is credited to no app and counted apart.
     """
     apps = {}
     total = idle = away = 0
-
-    def entry(name):
-        return apps.setdefault(name, {"app": name, "focused": 0, "idle": 0, "background": 0, "titles": {}})
 
     for row in rows:
         state = state_of(row)
         if state == states.AWAY:
             away += row.seconds
             continue
-        item = entry(row.app)
+        item = apps.setdefault(row.app, {"app": row.app, "focused": 0, "idle": 0, "titles": {}})
         title = item["titles"].setdefault(row.title, {"title": row.title, "focused": 0, "idle": 0})
         item["focused"] += row.seconds
         title["focused"] += row.seconds
@@ -179,10 +174,7 @@ def summarize(rows, search=""):
             item["idle"] += row.seconds
             title["idle"] += row.seconds
             idle += row.seconds
-        if not search.strip():
-            for name in row.also:
-                entry(name)["background"] += row.seconds
-    ordered = sorted(apps.values(), key=lambda a: (-a["focused"], -a["background"], a["app"].casefold()))
+    ordered = sorted(apps.values(), key=lambda a: (-a["focused"], a["app"].casefold()))
     for item in ordered:
         item["titles"] = sorted(item["titles"].values(), key=lambda t: (-t["focused"], t["title"].casefold()))
     return {"total": total, "idle": idle, "away": away, "apps": ordered}
@@ -208,12 +200,6 @@ def segments(rows, day_begins):
             result.append({"at": at, "seconds": row.seconds, "app": app, "state": state,
                            "input": state == states.ACTIVE})
     return result
-
-
-def longest_stretch(stretches):
-    """The longest time one app stayed in front with input, or None."""
-    active = [s for s in stretches if s["state"] == states.ACTIVE]
-    return max(active, key=lambda s: s["seconds"], default=None)
 
 
 def chart_days(root, key, today):

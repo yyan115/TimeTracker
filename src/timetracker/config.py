@@ -6,7 +6,6 @@ from . import paths
 
 TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 MODES = ("all", "hours", "off")
-AUTO_DELETE_CHOICES = (0, 7, 30, 90, 365)
 MAX_REMINDERS = 50
 # The default exclusion. Firefox and Zen add these words to private window titles.
 # The window shows it as the "Private windows" switch.

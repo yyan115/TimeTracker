@@ -6,7 +6,6 @@ import re
 
 from PySide6.QtCore import QLocale
 
-CHOICES = ("system", "24", "12")
 _TYPED = re.compile(r"(\d{1,2})(?:[:.h]?(\d{2}))?")
 
 

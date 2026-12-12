@@ -30,11 +30,6 @@ class StripTests(unittest.TestCase):
                 row(TODAY, 9, 6, 60, "Editor", input=False)]
         self.assertEqual(len(history.segments(rows, self.begins)), 3)
 
-    def test_the_longest_stretch_counts_only_time_with_input(self):
-        stretches = [{"app": "A", "seconds": 100, "state": "active"}, {"app": "B", "seconds": 900, "state": "idle"}]
-        self.assertEqual(history.longest_stretch(stretches)["app"], "A")
-        self.assertIsNone(history.longest_stretch([]))
-
 
 class ChartTests(support.TemporaryHome):
     def setUp(self):
@@ -131,15 +126,6 @@ class IconTests(support.TemporaryHome):
         self.assertEqual(icons.icon("Editor Pro"), "accessories-text-editor")
         self.assertEqual(icons.icon("Plain"), appicons.FALLBACK)
         self.assertEqual(icons.icon("Time Tracker"), "own.svg")
-
-
-class DayPictureTests(support.TemporaryHome):
-    def test_the_bare_desktop_is_never_the_longest_stretch(self):
-        from timetracker import app
-        rows = [row(TODAY, 9, 0, 3600, "Desktop"), row(TODAY, 10, 0, 60, "Editor")]
-        picture = app.Backend()._day_picture(rows, TODAY)
-        self.assertEqual(picture["longest"]["app"], "Editor")
-        self.assertEqual([s["app"] for s in picture["segments"]], ["Desktop", "Editor"])
 
 
 if __name__ == "__main__":

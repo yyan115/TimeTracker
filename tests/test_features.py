@@ -58,8 +58,8 @@ class HistoryTests(support.TemporaryHome):
         summary = history.summarize(history.load(self.data, "week", TODAY))
         self.assertEqual((summary["total"], summary["idle"]), (270, 90))
         self.assertEqual([{k: v for k, v in a.items() if k != "titles"} for a in summary["apps"]], [
-            {"app": "Editor", "focused": 180, "idle": 0, "background": 90},
-            {"app": "Game", "focused": 90, "idle": 90, "background": 180}])
+            {"app": "Editor", "focused": 180, "idle": 0},
+            {"app": "Game", "focused": 90, "idle": 90}])
 
     def test_each_app_lists_the_time_of_its_titles(self):
         rows = [row(TODAY, 9, 0, 10, "Terminal", "one"), row(TODAY, 9, 1, 50, "Terminal", "two"),

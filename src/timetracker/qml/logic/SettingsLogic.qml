@@ -146,15 +146,6 @@ QtObject {
         change(function (next) { next.days[day].mode = modeKeys[index]; });
     }
 
-    // `key` is "from" or "to". Restores the field if the time is not valid.
-    function setHour(field, day, key) {
-        setTime(field, values.days[day][key], function (next, value) { next.days[day][key] = value; });
-    }
-
-    function setDayStart(field) {
-        setTime(field, values.dayStart, function (next, value) { next.dayStart = value; });
-    }
-
     function setTimeFormat(index) {
         change(function (next) { next.timeFormat = timeKeys[index]; });
     }

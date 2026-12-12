@@ -33,8 +33,8 @@ def _plain_look(name):
 class TimelineModel(QAbstractListModel):
     """Rows of the selected period, newest first."""
 
-    ROLES = ("day", "start", "end", "app", "title", "shownTitle", "duration", "idle", "away", "also", "stamp",
-             "startShort", "endShort", "startTime", "endTime", "icon", "slot")
+    ROLES = ("day", "start", "end", "app", "title", "shownTitle", "duration", "idle", "away", "stamp", "startShort",
+             "endShort", "startTime", "endTime", "icon", "slot")
 
     def __init__(self, decorate=None, parent=None):
         super().__init__(parent)
@@ -83,17 +83,13 @@ class TimelineModel(QAbstractListModel):
             return history.state_of(row) == states.AWAY
         if name == "stamp":
             return str(getattr(row, "origin", row.start))  # Identifies the entry when it is deleted.
-        if name == "also":
-            return ", ".join(row.also)
         return getattr(row, name)
 
 
 class TotalsModel(QAbstractListModel):
     """Totals per app. An app can be expanded to show the time of each title."""
 
-    # A role must not share its name with a property of the cell showing it.
-    # "background" is one: every Label has it.
-    ROLES = ("kind", "app", "label", "focused", "idle", "behind", "share", "expandable", "expanded", "icon", "slot")
+    ROLES = ("kind", "app", "label", "focused", "idle", "share", "expandable", "expanded", "icon", "slot")
 
     def __init__(self, decorate=None, parent=None):
         super().__init__(parent)
@@ -108,7 +104,7 @@ class TotalsModel(QAbstractListModel):
 
     def _app_row(self, app):
         return {"kind": "app", "app": app["app"], "label": app["app"], "focused": self._text(app["focused"]),
-                "idle": self._text(app["idle"]), "behind": self._text(app["background"]),
+                "idle": self._text(app["idle"]),
                 "share": app["focused"] / self.longest, "expandable": any(t["title"] for t in app["titles"]),
                 "expanded": app["app"] in self.open, **self.decorate(app["app"])}
 
@@ -117,7 +113,7 @@ class TotalsModel(QAbstractListModel):
             return titles.without_app(title, app["app"]) or title or "No title"
 
         return [{"kind": "title", "app": app["app"], "label": shown(t["title"]),
-                 "focused": self._text(t["focused"]), "idle": self._text(t["idle"]), "behind": "",
+                 "focused": self._text(t["focused"]), "idle": self._text(t["idle"]),
                  "share": t["focused"] / self.longest, "expandable": False, "expanded": False,
                  **self.decorate(app["app"])}
                 for t in app["titles"]]
@@ -228,14 +224,10 @@ class Backend(QObject):
     def appIcon(self, name):
         return "user-desktop" if name == DESKTOP else self._icons.icon(name)
 
-    @Slot(str, result=int)
-    def appSlot(self, name):
-        return self._slots.get(name, -1)
-
     # Summaries for drawing
 
     def _day_picture(self, rows, day):
-        """One day as a strip: its stretches, the hours it spans and the longest stretch."""
+        """One day as a strip: its stretches, the hours it spans and its marks."""
         day_start = config.load()["dayStart"]
         begins = int(schedule.day_boundary(day, day_start).timestamp())
         stretches = history.segments(rows, begins)
@@ -245,8 +237,7 @@ class Backend(QObject):
         def at_time(offset):
             return clock.text(datetime.fromtimestamp(begins + offset), twelve)
 
-        result = {"segments": [], "ticks": [], "from": 0, "to": 0, "longest": None, "begins": begins, "marks": [],
-                  "twelve": twelve}
+        result = {"segments": [], "ticks": [], "from": 0, "to": 0, "begins": begins, "marks": [], "twelve": twelve}
         if not stretches:
             return result
         first = stretches[0]["at"] // 3600
@@ -265,11 +256,6 @@ class Backend(QObject):
                          for s in stretches],
             "marks": self._picture_marks(begins, day, at_time),
         })
-        # The bare desktop is not something time was spent in.
-        longest = history.longest_stretch([s for s in stretches if s["app"] != DESKTOP])
-        if longest:
-            result["longest"] = {"app": longest["app"], "text": history.format_duration(longest["seconds"]),
-                                 "range": f"{at_time(longest['at'])} to {at_time(longest['at'] + longest['seconds'])}"}
         return result
 
     def _twelve(self):
@@ -303,12 +289,11 @@ class Backend(QObject):
                     total, _ = parts.get((name, index), (0, slot))
                     parts[(name, index)] = (total + seconds, slot)
             ordered = sorted(parts.items(), key=lambda p: (p[1][1] < 0, p[1][1], p[0][1]))
-            active = item["total"] - item["idle"]
             columns.append({
                 "key": f"day:{day.isoformat()}", "label": f"{day:%a}", "number": str(day.day),
                 "title": history.day_label(day), "total": item["total"],
                 "totalText": history.format_duration(item["total"]),
-                "activeText": history.format_duration(active), "idleText": history.format_duration(item["idle"]),
+                "idleText": history.format_duration(item["idle"]),
                 "awayText": history.format_duration(item["away"]), "idle": item["idle"], "away": item["away"],
                 "parts": [{"app": name, "seconds": seconds, "slot": slot, "idle": index == 1,
                            "text": history.format_duration(seconds) + (" idle" if index == 1 else "")}
@@ -396,7 +381,7 @@ class Backend(QObject):
         self._update_colors()
         today = self._today()
         rows = history.load(paths.data_dir(), key, today, search)
-        summary = history.summarize(rows, search)
+        summary = history.summarize(rows)
         self._timeline.set_rows(rows, config.load()["dayStart"], self._twelve())
         self._totals.set_apps(summary["apps"])
         days = history.period_days(paths.data_dir(), key, today)
@@ -530,15 +515,6 @@ class Backend(QObject):
         hour, minute = (int(part) for part in value.split(":"))
         return datetime(day.year, day.month, day.day, hour, minute).timestamp()
 
-    @Slot(int, int, str, result="QVariantMap")
-    def removeMark(self, start, end, kind):
-        try:
-            found = marks.remove(paths.data_dir(), start, end, kind)
-        except OSError as error:
-            return {"ok": False, "message": f"The mark was not removed. {error}"}
-        self._marks_changed()
-        return {"ok": found, "message": "" if found else "The mark no longer exists"}
-
     @Slot(str, str, str, result="QVariantMap")
     def deleteEntry(self, stamp, app, title):
         start = int(stamp)
@@ -633,10 +609,6 @@ class Backend(QObject):
         except (client.Unavailable, OSError) as error:
             return {"ok": False, "message": f"Settings were not saved. {error}"}
         return {"ok": True, "message": ""}
-
-    @Slot(str, result=bool)
-    def isTime(self, text):
-        return config.is_time(text)
 
     @Slot(result=bool)
     def startWithPc(self):

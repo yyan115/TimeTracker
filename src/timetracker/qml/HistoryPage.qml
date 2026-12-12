@@ -475,10 +475,11 @@ Item {
                             required property string icon
                             required property int slot
 
+                            // What the entry's menu and the delete dialog need.
                             function chosen() {
-                                return page.logic.describe(start, end, app, title, stamp, {
-                                    shownTitle: shownTitle, when: start + " to " + end + " · " + duration,
-                                    startTime: startTime, endTime: endTime });
+                                return { stamp: stamp, app: app, title: title, shownTitle: shownTitle,
+                                         when: start + " to " + end + " · " + duration,
+                                         startTime: startTime, endTime: endTime };
                             }
 
                             objectName: "entry"
