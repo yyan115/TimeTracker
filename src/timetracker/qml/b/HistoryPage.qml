@@ -476,7 +476,9 @@ Item {
                             required property int slot
 
                             function chosen() {
-                                return page.logic.describe(start, end, app, title, shownTitle, duration, stamp, startTime, endTime);
+                                return page.logic.describe(start, end, app, title, stamp, {
+                                    shownTitle: shownTitle, when: start + " to " + end + " · " + duration,
+                                    startTime: startTime, endTime: endTime });
                             }
 
                             objectName: "entry"

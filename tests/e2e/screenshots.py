@@ -10,7 +10,6 @@ import shutil
 import sys
 import time
 
-from PySide6.QtCore import QPointF
 from PySide6.QtWidgets import QApplication
 
 config_home = Path(os.environ["XDG_CONFIG_HOME"])
@@ -90,15 +89,13 @@ def show_week():
     design.show_totals()
 
 
-def show_settings():
-    design.open_page("settings")
-    section = uikit.anywhere("section_recording")
-    flickable = uikit.flickable_of(section)
-    top = section.mapToItem(flickable.property("contentItem"), QPointF(0, 0)).y()
-    flickable.setProperty("contentY", top - 24)
+def show_calendar():
+    design.open_page("history")
+    design.select_period("week")
+    uikit.click("period_custom")
 
 
-SCREENS = (("today", show_today), ("history-day", show_day), ("history-week", show_week), ("settings", show_settings))
+SCREENS = (("today", show_today), ("history-day", show_day), ("history-week", show_week), ("calendar", show_calendar))
 for name, show in SCREENS:
     show()
     shot(name)

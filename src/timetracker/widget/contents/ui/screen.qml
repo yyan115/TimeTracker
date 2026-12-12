@@ -61,17 +61,10 @@ Item {
     }
 
     P5Support.DataSource {
-        id: reader
         engine: "executable"
         interval: 10000  // The recorder writes its status this often.
         connectedSources: [root.readCommand]
         onNewData: function (source, data) { root.show(data.stdout); }
-
-        // Reads again without waiting, after a button changed the recorder.
-        function refresh() {
-            disconnectSource(root.readCommand);
-            connectSource(root.readCommand);
-        }
     }
 
     // Durations count on between readings. No process is started for this.
@@ -88,7 +81,13 @@ Item {
         connectedSources: []
         onNewData: function (source, data) {
             disconnectSource(source);
-            reader.refresh();
+            if (source.indexOf(root.readCommand) === 0) {
+                root.show(data.stdout);
+            } else if (source.indexOf(root.pauseCommand) === 0) {
+                // Reads again without waiting, now that the recorder has changed. The
+                // number makes the command new, so that it runs at once.
+                run(root.readCommand + " # " + Date.now());
+            }
         }
         function run(command) { connectSource(command); }
     }
