@@ -95,12 +95,6 @@ def recorder_pid():
     return pid
 
 
-def use_design():
-    """Saves the layout named by AL_DESIGN, so that the window starts with it."""
-    from timetracker import appearance
-    appearance.save_design(os.environ.get("AL_DESIGN", "b"))
-
-
 def today():
     return schedule.logical_date(datetime.now(), config.load()["dayStart"])
 

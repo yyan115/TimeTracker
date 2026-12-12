@@ -2,7 +2,7 @@
 from datetime import datetime
 import unittest
 
-import support
+import support  # noqa: F401  Makes the package importable.
 from timetracker import clock, config, titles
 
 

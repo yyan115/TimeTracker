@@ -12,9 +12,6 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 THEME = os.environ.get("AL_THEME", "light")
-# The window does not offer the choice of layout unless asked to. AL_LAYOUTS=1 asks.
-if os.environ.get("AL_LAYOUTS") == "1":
-    os.environ["TIME_TRACKER_LAYOUTS"] = "1"
 config_home = Path(os.environ["XDG_CONFIG_HOME"])
 config_home.mkdir(parents=True, exist_ok=True)
 scheme = "BreezeDark" if THEME == "dark" else "BreezeLight"
@@ -40,7 +37,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 
 from lib import (APPIMAGE, OUT, Pointer, TestWindow, close_window, screenshot, activate, check, client, config, desktop_entry, finish,  # noqa: E402
                  install_appimage, paths, pump, set_settings, start_recorder, status, stop_recorder, store, today,
-                 use_design, wait_for, window_with, windows)
+                 wait_for, window_with, windows)
 from timetracker import app as gui, integration  # noqa: E402
 import design  # noqa: E402
 import uikit  # noqa: E402
@@ -89,7 +86,6 @@ pump(3)
 activate("Quarterly report")
 pump(2)
 
-use_design()
 gui.configure(qt_application)
 engine, backend = gui.create(qt_application)
 window = engine.rootObjects()[0]
@@ -536,32 +532,6 @@ for level in (0.7, 1.5, 2.0):
 design.reveal("zoomCombo")
 choose("zoomCombo", 3)
 check("n2 the size can be chosen in Settings", appearance.property("zoom") == 1.0 and saved_window()["zoom"] == 1.0)
-
-print("== Layout")
-KEYS = ("a", "b", "c")
-current = appearance.property("design")
-check("l the window shows the layout that was saved", current == os.environ.get("AL_DESIGN", "b"), current)
-restarts = []
-appearance.restartRequested.connect(lambda: restarts.append(appearance.property("design")))
-other = next(key for key in KEYS if key != current)
-design.reveal("themeCombo")
-offered = os.environ.get("AL_LAYOUTS") == "1"
-check("l the choice of layout is " + ("offered when asked for" if offered else "not offered in Settings"),
-      (find("designCombo") is not None) == offered)
-if offered:
-    design.reveal("designCombo")
-    choose("designCombo", KEYS.index(other))
-else:
-    appearance.setDesign(other)
-check("l choosing a layout saves it and asks for a restart",
-      saved_window()["design"] == other and restarts == [other], f"{saved_window()} {restarts}")
-check("l the choice keeps the theme and the text size", saved_window()["theme"] == "system" and saved_window()["zoom"] == 1.0)
-if offered:
-    choose("designCombo", KEYS.index(current))
-else:
-    appearance.setDesign(current)
-check("l choosing the first layout again restores it", saved_window()["design"] == current and restarts == [other, current])
-design.reveal("themeCombo")
 
 print("== Idle limit")
 design.reveal("idleCombo")

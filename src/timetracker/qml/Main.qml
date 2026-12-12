@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import "kit"
-import "../logic"
+import "logic"
 
 // A dashboard: a navigation rail beside pages made of cards.
 ApplicationWindow {

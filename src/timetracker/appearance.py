@@ -1,7 +1,6 @@
 """Theme and text size of the window. The desktop widget follows the desktop."""
 import configparser
 import json
-import os
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, Property, Qt, Signal, Slot
@@ -10,16 +9,6 @@ from PySide6.QtGui import QColor, QFont, QFontMetrics, QPalette
 from . import paths
 
 THEMES = ("system", "light", "dark")
-# The window comes in three layouts. A is the KDE style, B a dashboard, C a compact column.
-# Only the dashboard is offered. The others are complete and tested, and are kept for a later
-# release. The choice is saved as `design` in window.json. The desktop widget follows it: the
-# dashboard and the KDE style share one widget, and the compact layout has its own.
-DESIGNS = ("a", "b", "c")
-DEFAULT_DESIGN = "b"
-# Settings does not offer the choice. TIME_TRACKER_LAYOUTS=1 shows it, and the command
-# `time-tracker.appimage layout a|b|c` always works. An open window starts again with the layout.
-# Set this to True to offer the choice to everyone.
-OFFER_LAYOUTS = os.environ.get("TIME_TRACKER_LAYOUTS") == "1"
 SCHEMES = {name: Path(f"/usr/share/color-schemes/Breeze{name.title()}.colors") for name in ("light", "dark")}
 ZOOM_LEVELS = (0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0)
 WHEEL_STEP = 120  # One notch of a mouse wheel, in eighths of a degree.
@@ -82,24 +71,8 @@ def _saved():
     return saved if isinstance(saved, dict) else {}
 
 
-def saved_design():
-    """The layout chosen last. It decides the style of the controls, so it is read first."""
-    design = _saved().get("design")
-    return design if design in DESIGNS else DEFAULT_DESIGN
-
-
-def save_design(design):
-    """Keeps the other choices in the file."""
-    saved = _saved()
-    saved["design"] = design
-    paths.ensure_private(paths.config_dir())
-    paths.write_atomic(_file(), json.dumps(saved) + "\n")
-
-
 class Appearance(QObject):
     changed = Signal()
-    # The window is started again, because the controls of a layout are chosen at start.
-    restartRequested = Signal()
 
     def __init__(self, application, parent=None):
         super().__init__(parent)
@@ -107,7 +80,7 @@ class Appearance(QObject):
         self.base_font = QFont(application.font())
         self._wheel = 0
         self._wheel_held = False  # Whether a control under the pointer uses Ctrl + scroll itself.
-        self._theme, self._zoom, self._design = "system", 1.0, saved_design()
+        self._theme, self._zoom = "system", 1.0
         try:
             saved = _saved()
             if saved.get("theme") in THEMES:
@@ -119,8 +92,7 @@ class Appearance(QObject):
     def _save(self):
         try:
             paths.ensure_private(paths.config_dir())
-            paths.write_atomic(_file(), json.dumps({"theme": self._theme, "zoom": self._zoom,
-                                                    "design": self._design}) + "\n")
+            paths.write_atomic(_file(), json.dumps({"theme": self._theme, "zoom": self._zoom}) + "\n")
         except OSError:
             pass  # The choice still applies to this window.
 
@@ -152,15 +124,6 @@ class Appearance(QObject):
     def theme(self):
         return self._theme
 
-    @Property(str, notify=changed)
-    def design(self):
-        return self._design
-
-    @Property(bool, constant=True)
-    def layoutChoice(self):
-        """Whether Settings offers the choice of layout."""
-        return OFFER_LAYOUTS
-
     @Property(bool, notify=changed)
     def dark(self):
         """Whether the colors in use are a dark scheme."""
@@ -190,14 +153,6 @@ class Appearance(QObject):
             self._save()
             self._apply_theme()
             self.changed.emit()
-
-    @Slot(str)
-    def setDesign(self, design):
-        if design in DESIGNS and design != self._design:
-            self._design = design
-            self._save()
-            self.changed.emit()
-            self.restartRequested.emit()
 
     @Slot(float)
     def setZoom(self, zoom):

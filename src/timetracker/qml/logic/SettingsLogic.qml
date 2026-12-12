@@ -41,8 +41,6 @@ QtObject {
     readonly property var themeLabels: ["System", "Light", "Dark"]
     readonly property var timeKeys: ["system", "24", "12"]
     readonly property var timeLabels: ["System", "24-hour", "12-hour"]
-    readonly property var designKeys: ["a", "b", "c"]
-    readonly property var designLabels: ["KDE style", "Dashboard", "Compact"]
     readonly property var zoomLabels: appearance.zoomLevels.map(function (level) { return Math.round(level * 100) + "%"; })
     readonly property string zoomHint: "Shortcuts: Ctrl + scroll, Ctrl + plus, Ctrl + minus, Ctrl + 0"
 

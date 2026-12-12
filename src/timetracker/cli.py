@@ -11,7 +11,6 @@ USAGE = f"""{APP_NAME} {VERSION}
   status               print the recorder state without titles
   autostart on|off     the "Start with PC" switch
   widget on|off        the "Desktop widget" switch
-  layout a|b|c         the window's layout: a KDE style, b dashboard, c compact
   stop                 stop the recorder
 """
 
@@ -32,7 +31,7 @@ def main(arguments):
         return 0
 
     from PySide6.QtCore import QCoreApplication
-    from . import appearance, client, integration
+    from . import client, integration
     application = QCoreApplication(sys.argv[:1])
     try:
         if command == "status":
@@ -49,12 +48,6 @@ def main(arguments):
             else:
                 integration.set_widget(enabled)
             print(f"{command} {arguments[1]}")
-            return 0
-        if command == "layout" and arguments[1:] and arguments[1] in appearance.DESIGNS and len(arguments) == 2:
-            appearance.save_design(arguments[1])
-            if client.app_running():
-                client.call_app("Restart")  # The open window starts again with the new layout.
-            print(f"layout {arguments[1]}")
             return 0
         if command == "stop":
             if client.running():

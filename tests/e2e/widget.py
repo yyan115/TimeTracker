@@ -18,7 +18,7 @@ shutil.copy(f"/usr/share/color-schemes/{scheme}.colors", config_home / "kdegloba
 
 from lib import (APPIMAGE, OUT, Pointer, TestWindow, activate, check, client, close_window, config,  # noqa: E402
                  desktop_entry, finish, install_appimage, kwin, paths, pump, run_appimage, screenshot,
-                 set_settings, start_recorder, status, stop_recorder, store, today, use_design, wait_for, window_with,
+                 set_settings, start_recorder, status, stop_recorder, store, today, wait_for, window_with,
                  windows)
 from timetracker import integration  # noqa: E402
 
@@ -26,7 +26,6 @@ os.environ["APPIMAGE"] = str(APPIMAGE)
 install_appimage()
 desktop_entry("test.editor", "Editor")
 desktop_entry("test.game", "Game")
-use_design()  # The widget follows the layout of the window.
 
 # Plasma creates desktops only for an activity.
 activity_service = subprocess.Popen(["/usr/libexec/kactivitymanagerd"], stdout=subprocess.DEVNULL,

@@ -3,7 +3,7 @@
 Run with: session.py screenshots.py --width 1920 --height 1200
 The pictures go to the output folder, in "screenshots". They all have the same size.
 """
-from datetime import datetime, timedelta
+from datetime import timedelta
 import os
 from pathlib import Path
 import shutil
@@ -18,7 +18,7 @@ shutil.copy("/usr/share/color-schemes/BreezeLight.colors", config_home / "kdeglo
 qt_application = QApplication(sys.argv[:1])
 
 from lib import (APPIMAGE, OUT, TestWindow, activate, check, finish, install_appimage, paths, pump,  # noqa: E402
-                 set_settings, start_recorder, stop_recorder, today, use_design)
+                 set_settings, start_recorder, stop_recorder, today)
 from timetracker import app as gui, marks, store  # noqa: E402
 import design  # noqa: E402
 import sample  # noqa: E402
@@ -50,7 +50,6 @@ start_recorder()
 activate("budget.py")
 pump(4)
 
-use_design()
 gui.configure(qt_application)
 engine, backend = gui.create(qt_application)
 window = engine.rootObjects()[0]

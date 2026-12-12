@@ -31,7 +31,7 @@ def record_message(mode, context, message):
 
 qInstallMessageHandler(record_message)
 
-from lib import (APPIMAGE, OUT, TestWindow, activate, check, finish, install_appimage, pump, set_settings, start_recorder, stop_recorder, today, use_design)
+from lib import (APPIMAGE, OUT, TestWindow, activate, check, finish, install_appimage, pump, set_settings, start_recorder, stop_recorder, today)
 from timetracker import app as gui  # noqa: E402
 import audit  # noqa: E402
 import design  # noqa: E402
@@ -62,7 +62,6 @@ start_recorder()
 activate("budget.py")
 pump(5)
 
-use_design()
 gui.configure(qt_application)
 engine, backend = gui.create(qt_application)
 window = engine.rootObjects()[0]
