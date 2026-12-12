@@ -40,6 +40,29 @@ def normalize(title):
     return " ".join(text.split())[:MAX_LENGTH]
 
 
+# Separators that stand between a window title and the app's name at its end.
+APP_SEPARATORS = (" \u2014 ", " \u2013 ", " - ")
+
+
+def without_app(title, app):
+    """A window title without the app's name at its end, for display.
+
+    The result is empty for a title that only names the app.
+    """
+    name = app.casefold()
+    if not title or not name:
+        return title
+    if title.casefold() == name:
+        return ""
+    for separator in APP_SEPARATORS:
+        head, found, tail = title.rpartition(separator)
+        last = tail.casefold().strip()
+        # "Mozilla Firefox" names the app "Firefox", as does "Firefox Web Browser".
+        if found and (last == name or last.endswith(" " + name) or last.split()[-1:] == name.split()[:1]):
+            return head.rstrip()
+    return title
+
+
 def skeleton(title):
     """The letters of a title. Titles that differ only in numbers or symbols match."""
     return "".join(c for c in title.casefold() if c.isalpha())

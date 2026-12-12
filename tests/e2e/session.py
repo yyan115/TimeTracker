@@ -82,6 +82,8 @@ def main():
         XDG_MENU_PREFIX="plasma-",
         KWIN_WAYLAND_NO_PERMISSION_CHECKS="1", KWIN_SCREENSHOT_NO_PERMISSION_CHECKS="1",
         PYTHONDONTWRITEBYTECODE="1", AL_ROOT=str(ROOT), AL_OUT=str(out), AL_BASE=str(base),
+        # The 24-hour format, whatever the desktop of the person running the tests uses.
+        LC_TIME="C",
     )
     # A test without input would otherwise meet the automatic screen lock after
     # five minutes. Tests of locking lock the screen themselves.

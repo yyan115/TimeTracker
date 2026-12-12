@@ -11,8 +11,8 @@ import time
 from PySide6.QtCore import ClassInfo, QCoreApplication, QObject, QProcess, QSocketNotifier, QTimer, SLOT, Slot
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
-from . import (APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, VERSION, config, history, integration, marks,
-               paths, reminders, schedule, states, store, titles, wayland)
+from . import (APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, VERSION, clock, config, history, integration,
+               marks, paths, reminders, schedule, states, store, titles, wayland)
 from .appnames import AppNames
 from .engine import DESKTOP, Engine, Window
 
@@ -396,13 +396,14 @@ class Recorder(QObject):
         if state == "off":
             start = schedule.next_start(datetime.fromtimestamp(now), self.settings)
             if start:
-                upcoming = f"{start:%a %H:%M}"
+                upcoming = f"{start:%a} {clock.text(start, clock.twelve(self.settings['timeFormat']))}"
         return {
             "version": VERSION,
             "updated": int(now),
             "state": state,
             "current": None if current is None else {
-                "app": current.app, "title": current.title, "since": current.start, "input": current.input},
+                "app": current.app, "title": titles.without_app(current.title, current.app), "since": current.start,
+                "input": current.input},
             "top": [{"app": app, "seconds": seconds} for app, seconds in top],
             "topLabel": label,
             "nextStart": upcoming,

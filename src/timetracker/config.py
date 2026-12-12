@@ -23,6 +23,8 @@ def defaults():
         "idleSeconds": 300,
         # Time without input for this long is away, credited to no app. 0 is never.
         "awaySeconds": 3600,
+        # "system" follows the desktop. "24" and "12" override it.
+        "timeFormat": "system",
         # Each is {"match": app name or title word, "minutes": limit per day}.
         "reminders": [],
     }
@@ -66,6 +68,8 @@ def sanitize(raw):
     away = raw.get("awaySeconds")
     if isinstance(away, (int, float)) and not isinstance(away, bool) and (away == 0 or 60 <= away <= 86400):
         result["awaySeconds"] = int(away)
+    if raw.get("timeFormat") in ("system", "24", "12"):
+        result["timeFormat"] = raw["timeFormat"]
     reminders = raw.get("reminders")
     if isinstance(reminders, list):
         for item in reminders:

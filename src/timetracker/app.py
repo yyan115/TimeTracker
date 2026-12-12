@@ -14,8 +14,8 @@ from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
-from . import (APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, VERSION, appcolors, client, config, history,
-               integration, marks, paths, schedule, states, store, suggestions)
+from . import (APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, VERSION, appcolors, client, clock, config, history,
+               integration, marks, paths, schedule, states, store, suggestions, titles)
 from .appearance import Appearance, saved_design
 from .appicons import AppIcons
 from .engine import DESKTOP
@@ -34,19 +34,21 @@ def _plain_look(name):
 class TimelineModel(QAbstractListModel):
     """Rows of the selected period, newest first."""
 
-    ROLES = ("day", "start", "end", "app", "title", "duration", "idle", "away", "also", "stamp", "startShort",
-             "endShort", "icon", "slot")
+    ROLES = ("day", "start", "end", "app", "title", "shownTitle", "duration", "idle", "away", "also", "stamp",
+             "startShort", "endShort", "startTime", "endTime", "icon", "slot")
 
     def __init__(self, decorate=None, parent=None):
         super().__init__(parent)
         self.decorate = decorate or _plain_look  # Gives the icon and color slot of an app.
         self.rows = []
         self.day_start = "04:00"
+        self.twelve = False
 
-    def set_rows(self, rows, day_start):
+    def set_rows(self, rows, day_start, twelve=False):
         self.beginResetModel()
         self.rows = list(reversed(rows))
         self.day_start = day_start
+        self.twelve = twelve
         self.endResetModel()
 
     def rowCount(self, parent=QModelIndex()):
@@ -65,9 +67,13 @@ class TimelineModel(QAbstractListModel):
             # Rows shortly after midnight are headed by the day they are filed under.
             return history.day_label(schedule.logical_date(datetime.fromtimestamp(row.start), self.day_start))
         if name in ("start", "end"):
-            return datetime.fromtimestamp(getattr(row, name)).strftime("%H:%M:%S")
+            return clock.text(datetime.fromtimestamp(getattr(row, name)), self.twelve, seconds=True)
         if name in ("startShort", "endShort"):
-            return datetime.fromtimestamp(getattr(row, name[:-5])).strftime("%H:%M")
+            return clock.text(datetime.fromtimestamp(getattr(row, name[:-5])), self.twelve)
+        if name in ("startTime", "endTime"):
+            return getattr(row, name[:-4])  # Seconds since 1970, for marking the entry.
+        if name == "shownTitle":
+            return titles.without_app(row.title, row.app)
         if name in ("icon", "slot"):
             return self.decorate(row.app)[name]
         if name == "duration":
@@ -108,7 +114,10 @@ class TotalsModel(QAbstractListModel):
                 "expanded": app["app"] in self.open, **self.decorate(app["app"])}
 
     def _title_rows(self, app):
-        return [{"kind": "title", "app": app["app"], "label": t["title"] or "No title",
+        def shown(title):
+            return titles.without_app(title, app["app"]) or title or "No title"
+
+        return [{"kind": "title", "app": app["app"], "label": shown(t["title"]),
                  "focused": self._text(t["focused"]), "idle": self._text(t["idle"]), "behind": "",
                  "share": t["focused"] / self.longest, "expandable": False, "expanded": False,
                  **self.decorate(app["app"])}
@@ -232,10 +241,13 @@ class Backend(QObject):
         begins = int(schedule.day_boundary(day, day_start).timestamp())
         stretches = history.segments(rows, begins)
 
-        def clock(offset):
-            return datetime.fromtimestamp(begins + offset).strftime("%H:%M")
+        twelve = self._twelve()
 
-        result = {"segments": [], "ticks": [], "from": 0, "to": 0, "longest": None, "begins": begins, "marks": []}
+        def at_time(offset):
+            return clock.text(datetime.fromtimestamp(begins + offset), twelve)
+
+        result = {"segments": [], "ticks": [], "from": 0, "to": 0, "longest": None, "begins": begins, "marks": [],
+                  "twelve": twelve}
         if not stretches:
             return result
         first = stretches[0]["at"] // 3600
@@ -245,23 +257,26 @@ class Backend(QObject):
         step = max(1, -(-(last - first) // 8))
         result.update({
             "from": first * 3600, "to": last * 3600,
-            "ticks": [{"at": hour * 3600, "label": clock(hour * 3600)} for hour in range(first, last + 1, step)],
+            "ticks": [{"at": hour * 3600, "label": at_time(hour * 3600)} for hour in range(first, last + 1, step)],
             "segments": [{"at": s["at"], "seconds": s["seconds"], "app": s["app"], "input": s["input"],
                           "state": s["state"],
                           "slot": -1 if s["state"] == states.AWAY else self._slots.get(s["app"], -1),
-                          "text": f"{s['app']} · {clock(s['at'])} to {clock(s['at'] + s['seconds'])} · "
+                          "text": f"{s['app']} · {at_time(s['at'])} to {at_time(s['at'] + s['seconds'])} · "
                                   f"{history.format_duration(s['seconds'])}" + (" · Idle" if s["state"] == states.IDLE else "")}
                          for s in stretches],
-            "marks": self._picture_marks(begins, day, clock),
+            "marks": self._picture_marks(begins, day, at_time),
         })
         # The bare desktop is not something time was spent in.
         longest = history.longest_stretch([s for s in stretches if s["app"] != DESKTOP])
         if longest:
             result["longest"] = {"app": longest["app"], "text": history.format_duration(longest["seconds"]),
-                                 "range": f"{clock(longest['at'])} to {clock(longest['at'] + longest['seconds'])}"}
+                                 "range": f"{at_time(longest['at'])} to {at_time(longest['at'] + longest['seconds'])}"}
         return result
 
-    def _picture_marks(self, begins, day, clock):
+    def _twelve(self):
+        return clock.twelve(config.load()["timeFormat"])
+
+    def _picture_marks(self, begins, day, at_time):
         """The marks inside a day, with their place on its strip."""
         day_start = config.load()["dayStart"]
         ends = int(schedule.day_boundary(day + timedelta(days=1), day_start).timestamp())
@@ -271,7 +286,7 @@ class Backend(QObject):
             start, end = max(mark.start, begins), min(mark.end, ends)
             result.append({"at": start - begins, "seconds": end - start, "kind": mark.kind,
                            "start": mark.start, "end": mark.end,
-                           "text": f"{names[mark.kind]} · {clock(start - begins)} to {clock(end - begins)}"})
+                           "text": f"{names[mark.kind]} · {at_time(start - begins)} to {at_time(end - begins)}"})
         return result
 
     def _chart(self, key, search):
@@ -337,7 +352,7 @@ class Backend(QObject):
                 status = json.loads(client.call("Status"))
                 if status["current"]:
                     since = status["current"]["since"]
-                    status["current"]["sinceText"] = datetime.fromtimestamp(since).strftime("%H:%M")
+                    status["current"]["sinceText"] = clock.text(datetime.fromtimestamp(since), self._twelve())
                     status["current"]["duration"] = history.format_duration(time.time() - since)
                 return status
         except client.Unavailable:
@@ -348,7 +363,11 @@ class Backend(QObject):
     def now(self):
         try:
             if client.running():
-                return json.loads(client.call("Now"))
+                windows = json.loads(client.call("Now"))
+                for window in [windows.get("focused"), *windows.get("others", [])]:
+                    if window:
+                        window["shownTitle"] = titles.without_app(window["title"], window["app"])
+                return windows
         except client.Unavailable:
             pass
         return {"focused": None, "others": []}
@@ -379,7 +398,7 @@ class Backend(QObject):
         today = self._today()
         rows = history.load(paths.data_dir(), key, today, search)
         summary = history.summarize(rows, search)
-        self._timeline.set_rows(rows, config.load()["dayStart"])
+        self._timeline.set_rows(rows, config.load()["dayStart"], self._twelve())
         self._totals.set_apps(summary["apps"])
         days = history.period_days(paths.data_dir(), key, today)
         single = key in ("today", "yesterday") or key.startswith("day:")
@@ -464,6 +483,54 @@ class Backend(QObject):
         self._marks_changed()
         return {"ok": True, "message": ""}
 
+    @Slot(int, int, result=bool)
+    def hasMarks(self, start, end):
+        """Whether a time range touches a mark."""
+        return bool(marks.around(paths.data_dir(), start, end))
+
+    @Slot(int, int, result="QVariantMap")
+    def removeMarks(self, start, end):
+        """Removes every mark that touches a time range."""
+        try:
+            found = [marks.remove(paths.data_dir(), m.start, m.end, m.kind)
+                     for m in marks.around(paths.data_dir(), start, end)]
+        except OSError as error:
+            return {"ok": False, "message": f"The mark was not removed. {error}"}
+        self._marks_changed()
+        return {"ok": bool(found), "message": "" if found else "The mark no longer exists"}
+
+    # Times of day
+
+    @Slot(str, result=bool)
+    def twelveHours(self, setting):
+        return clock.twelve(setting)
+
+    @Slot(int, result="QVariantMap")
+    def timeField(self, stamp):
+        """The text and period of a time field for a moment, and the date it falls on."""
+        moment = datetime.fromtimestamp(stamp)
+        text, period = clock.parts(f"{moment.hour:02d}:{moment.minute:02d}", self._twelve())
+        return {"text": text, "period": period, "date": moment.date().isoformat()}
+
+    @Slot(str, bool, result="QVariantMap")
+    def timeParts(self, value, twelve):
+        text, period = clock.parts(value, twelve)
+        return {"text": text, "period": period}
+
+    @Slot(str, str, result=str)
+    def parseTime(self, text, period):
+        return clock.parse(text, period) or ""
+
+    @Slot(float, str, str, str, result=float)
+    def momentNear(self, anchor, date, text, period):
+        """The moment a typed time means on a date, or -1. `anchor` is a moment on that date."""
+        value = clock.parse(text, period)
+        day = history.parse_date(date) if date else datetime.fromtimestamp(anchor).date()
+        if value is None or day is None:
+            return -1
+        hour, minute = (int(part) for part in value.split(":"))
+        return datetime(day.year, day.month, day.day, hour, minute).timestamp()
+
     @Slot(int, int, str, result="QVariantMap")
     def removeMark(self, start, end, kind):
         try:
@@ -532,7 +599,7 @@ class Backend(QObject):
                 return {"open": False, "label": "Not matched yet"}
             moment = datetime.fromtimestamp(last)
             day = "" if moment.date() == datetime.now().date() else f"{moment.day} {moment:%b} "
-            return {"open": False, "label": f"Last matched {day}{moment:%H:%M}"}
+            return {"open": False, "label": f"Last matched {day}{clock.text(moment, self._twelve())}"}
 
         return [entry(p) for p in phrases]
 
