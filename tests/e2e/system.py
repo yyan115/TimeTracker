@@ -9,7 +9,7 @@ import subprocess
 import sys
 import time
 
-from lib import (APPIMAGE, BASE, OUT, ROOT, activate, check, integration, describe, desktop_entry, finish,
+from lib import (APPIMAGE, BASE, OUT, activate, check, integration, describe, desktop_entry, finish,
                  install_appimage, config, pump, recorder_pid, rows, start_recorder, status, wait_for, window_with)
 
 install_appimage()
