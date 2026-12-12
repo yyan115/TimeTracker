@@ -1,7 +1,7 @@
-"""Records kept as one CSV file per day.
+"""The files: one CSV file of records per day, and the marks beside them.
 
-Only the recorder writes these files. The row being recorded is the last line
-of the file and is rewritten in place as it grows.
+Only the recorder writes the day files. The row being recorded is the last line of
+its file and is rewritten in place as it grows. The recorder never writes the marks.
 """
 import csv
 from dataclasses import dataclass, replace
@@ -10,7 +10,7 @@ import io
 import os
 import re
 
-from . import paths
+from . import config
 
 COLUMNS = ("Start", "End", "Seconds", "App", "Title", "Also open", "Input")
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
@@ -273,7 +273,7 @@ class Writer:
     def _file(self, day):
         handle = self.files.get(day)
         if handle is None or handle.changed_outside():
-            paths.ensure_private(self.root)
+            config.ensure_private(self.root)
             handle = self.files[day] = _DayFile(day_path(self.root, day))
             for old in sorted(self.files)[:-2]:
                 del self.files[old]
@@ -348,3 +348,113 @@ def delete_days(root, days):
         except FileNotFoundError:
             pass
     return removed
+
+
+# Time ranges that the user marked as present or away. A later mark wins where two overlap.
+
+MARKS_FILE = "marks.csv"
+MARK_COLUMNS = ("Start", "End", "Mark")
+KINDS = {"here": "Here", "away": "Away"}
+MAX_MARKS = 5000
+
+_marks_cache = {}
+
+
+@dataclass(frozen=True)
+class Mark:
+    start: int
+    end: int
+    kind: str  # "here" or "away"
+
+
+def marks_path(root):
+    return root / MARKS_FILE
+
+
+def _encode_marks(items):
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(MARK_COLUMNS)
+    for item in items:
+        writer.writerow((datetime.fromtimestamp(item.start).strftime(TIME_FORMAT),
+                         datetime.fromtimestamp(item.end).strftime(TIME_FORMAT), KINDS[item.kind]))
+    return buffer.getvalue()
+
+
+def _decode_mark(fields):
+    kinds = {name: key for key, name in KINDS.items()}
+    if len(fields) != len(MARK_COLUMNS) or fields[2] not in kinds:
+        return None
+    try:
+        start = int(datetime.fromisoformat(fields[0]).timestamp())
+        end = int(datetime.fromisoformat(fields[1]).timestamp())
+    except (ValueError, OverflowError):
+        return None
+    return Mark(start, end, kinds[fields[2]]) if end > start else None
+
+
+def load_marks(root):
+    """All marks, oldest first. Damaged lines are skipped."""
+    target = marks_path(root)
+    try:
+        status = os.stat(target)
+    except FileNotFoundError:
+        _marks_cache.pop(target, None)
+        return []
+    signature = (status.st_mtime_ns, status.st_size, status.st_ino)
+    known = _marks_cache.get(target)
+    if known and known[0] == signature:
+        return list(known[1])
+    items = []
+    try:
+        with open(target, encoding="utf-8", errors="replace", newline="") as handle:
+            for fields in list(csv.reader(handle))[1:]:
+                item = _decode_mark(fields)
+                if item:
+                    items.append(item)
+    except (OSError, csv.Error):
+        return []
+    items = items[-MAX_MARKS:]
+    _marks_cache[target] = (signature, items)
+    return list(items)
+
+
+def _save_marks(root, items):
+    config.ensure_private(root)
+    config.write_atomic(marks_path(root), _encode_marks(items))
+
+
+def add_mark(root, start, end, kind):
+    """Adds a mark. Marks that the new one covers completely are replaced."""
+    if kind not in KINDS or end <= start:
+        raise ValueError("A mark needs a start before its end and a known kind.")
+    kept = [m for m in load_marks(root) if not (start <= m.start and m.end <= end)]
+    kept.append(Mark(int(start), int(end), kind))
+    _save_marks(root, kept[-MAX_MARKS:])
+    return load_marks(root)
+
+
+def remove_mark(root, start, end, kind):
+    """Removes the mark with these values. Returns whether there was one."""
+    items = load_marks(root)
+    kept = [m for m in items if (m.start, m.end, m.kind) != (start, end, kind)]
+    if len(kept) == len(items):
+        return False
+    _save_marks(root, kept)
+    return True
+
+
+def prune_marks(root):
+    """Removes the marks of days that have no records any more."""
+    items = load_marks(root)
+    days = list_days(root)
+    kept = [m for m in items
+            if any(abs((day - datetime.fromtimestamp(m.start).date()).days) <= 1 for day in days)]
+    if len(kept) != len(items):
+        _save_marks(root, kept)
+    return len(items) - len(kept)
+
+
+def marks_around(root, start, end):
+    """The marks that touch a time range."""
+    return [m for m in load_marks(root) if m.end > start and m.start < end]

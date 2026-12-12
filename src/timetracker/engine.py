@@ -1,12 +1,87 @@
-"""Turns desktop events into rows. Holds no Qt or D-Bus code.
-
-Every method takes the current time as epoch seconds.
+"""What the recorder writes and announces: rows from the windows, clean titles and reminders.
 """
 from dataclasses import dataclass, replace
 from datetime import datetime
+import re
+import unicodedata
 
-from . import schedule, titles
+from . import config
 from .store import Row
+
+# Window titles. The rules apply to every application.
+
+MAX_LENGTH = 300
+# Unread and notification counters at the start of a title, such as "(3) ".
+COUNTER = re.compile(r"^[\(\[]\s*\d[\d,.]*\+?\s*[\)\]]\s*")
+# The window manager appends " <2>" to windows with identical titles.
+DUPLICATE_SUFFIX = re.compile(r"\s<\d+>$")
+SPINNER_PUNCTUATION = "•·∙◦*"
+# Variation selectors and the joiner left behind by a removed emoji.
+INVISIBLE = "\ufe0e\ufe0f\u200d"
+
+
+def _is_braille(character):
+    return 0x2800 <= ord(character) <= 0x28FF
+
+
+def normalize_title(title):
+    """Removes progress spinners, status symbols and counters."""
+    text = "".join(" " if unicodedata.category(c) == "Cc" else c for c in str(title))
+    # Braille patterns are used almost exclusively as terminal spinners.
+    text = "".join(c for c in text if not _is_braille(c))
+    while True:
+        text = text.strip()
+        if not text:
+            break
+        first = text[0]
+        # "Other symbol" covers spinner glyphs and status icons. Characters such
+        # as "~", "$" and "+" belong to paths and commands, so they stay.
+        if unicodedata.category(first) == "So" or first in SPINNER_PUNCTUATION or first in INVISIBLE:
+            text = text[1:]
+            continue
+        match = COUNTER.match(text)
+        if match:
+            text = text[match.end():]
+            continue
+        break
+    text = DUPLICATE_SUFFIX.sub("", text)
+    return " ".join(text.split())[:MAX_LENGTH]
+
+
+# Separators that stand between a window title and the app's name at its end.
+APP_SEPARATORS = (" \u2014 ", " \u2013 ", " - ")
+
+
+def without_app(title, app):
+    """A window title without the app's name at its end, for display.
+
+    The result is empty for a title that only names the app.
+    """
+    name = app.casefold()
+    if not title or not name:
+        return title
+    if title.casefold() == name:
+        return ""
+    for separator in APP_SEPARATORS:
+        head, found, tail = title.rpartition(separator)
+        last = tail.casefold().strip()
+        # "Mozilla Firefox" names the app "Firefox", as does "Firefox Web Browser".
+        if found and (last == name or last.endswith(" " + name) or last.split()[-1:] == name.split()[:1]):
+            return head.rstrip()
+    return title
+
+
+def skeleton(title):
+    """The letters of a title. Titles that differ only in numbers or symbols match."""
+    return "".join(c for c in title.casefold() if c.isalpha())
+
+
+def is_excluded(phrases, title, app, app_id=""):
+    haystacks = (title.casefold(), app.casefold(), app_id.casefold())
+    return any(phrase.casefold() in text for phrase in phrases if phrase for text in haystacks)
+
+
+# Rows
 
 DESKTOP = "Desktop"
 # Title changes closer together than this are an animation, such as a timer.
@@ -121,7 +196,7 @@ class Engine:
             return "asleep"
         if self.locked:
             return "locked"
-        if not schedule.is_recording_time(datetime.fromtimestamp(now), self.settings):
+        if not config.is_recording_time(datetime.fromtimestamp(now), self.settings):
             return "off"
         if self.windows is None:
             return "waiting"
@@ -131,9 +206,9 @@ class Engine:
         """The app and title to show or save for a window."""
         if window is None or window.shell:
             return DESKTOP, ""
-        if titles.is_excluded(self.settings["excluded"], window.title, window.app, window.app_id):
+        if is_excluded(self.settings["excluded"], window.title, window.app, window.app_id):
             return window.app, ""
-        return window.app, titles.normalize(window.title)
+        return window.app, normalize_title(window.title)
 
     def focused(self):
         return next((w for w in self.windows or () if w.active), None)
@@ -152,11 +227,11 @@ class Engine:
     def update(self, now):
         target = self._target(now)
         if self.current is not None:
-            day = schedule.logical_date(datetime.fromtimestamp(now), self.settings["dayStart"])
+            day = config.logical_date(datetime.fromtimestamp(now), self.settings["dayStart"])
             if day != self.day:
                 # Time moves into a new day at its start. A changed day start can
                 # also move the present into the previous day, which applies now.
-                boundary = int(schedule.day_boundary(day, self.settings["dayStart"]).timestamp()
+                boundary = int(config.day_boundary(day, self.settings["dayStart"]).timestamp()
                                if day > self.day else now)
                 boundary = min(max(boundary, self.current.start), int(now))
                 self._close(boundary)
@@ -177,7 +252,7 @@ class Engine:
         elif (title_changed and window_id == self._window_id
                 and now - self._title_changed < ANIMATION_SECONDS
                 and (row.app, row.also, row.input) == (current.app, current.also, current.input)
-                and titles.skeleton(row.title) == titles.skeleton(current.title)):
+                and skeleton(row.title) == skeleton(current.title)):
             self.current = replace(current, end=seconds, title=row.title)
             self._title_changed = now
         else:
@@ -189,7 +264,7 @@ class Engine:
     def _open(self, now, target):
         row, window_id = target
         row = replace(row, start=int(now), end=int(now))
-        self.day = schedule.logical_date(datetime.fromtimestamp(now), self.settings["dayStart"])
+        self.day = config.logical_date(datetime.fromtimestamp(now), self.settings["dayStart"])
         if window_id == self._window_id:
             self._title_changed = now
         else:
@@ -213,3 +288,38 @@ class Engine:
         self.writer.put(self.day, row)
         self.writer.finish(self.day)
         self.on_final(self.day, row)
+
+
+# Daily time limits
+
+def reminder_key(reminder):
+    """Identifies a reminder. Changing its limit makes it a new one."""
+    return f"{reminder['match'].casefold()}\n{reminder['minutes']}"
+
+
+def reminder_matches(reminder, app, title):
+    needle = reminder["match"].casefold()
+    return needle in app.casefold() or needle in title.casefold()
+
+
+def due_reminders(reminders, seconds_by_entry, shown):
+    """Reminders whose limit is reached and that have not been shown today.
+
+    `seconds_by_entry` maps (app, title) to the seconds it was in front today,
+    including time without input, so that watching a video counts.
+    """
+    reached = []
+    for reminder in reminders:
+        if reminder_key(reminder) in shown:
+            continue
+        total = sum(seconds for (app, title), seconds in seconds_by_entry.items() if reminder_matches(reminder, app, title))
+        if total >= reminder["minutes"] * 60:
+            reached.append(reminder)
+    return reached
+
+
+def reminder_message(reminder):
+    """Notification summary and body. The body is markup, so it is escaped."""
+    text = reminder["match"].replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    unit = "minute" if reminder["minutes"] == 1 else "minutes"
+    return "Time limit reached", f"{text}: {reminder['minutes']} {unit} today"

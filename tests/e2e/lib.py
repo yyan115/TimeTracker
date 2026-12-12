@@ -15,7 +15,7 @@ OUT = Path(os.environ["AL_OUT"])
 BASE = Path(os.environ["AL_BASE"])
 sys.path.insert(0, str(ROOT / "src"))
 
-from timetracker import client, config, paths, schedule, store, wayland  # noqa: E402
+from timetracker import integration, config, store, recorder  # noqa: E402
 
 APPIMAGE = Path.home() / "AppImages" / "time-tracker.appimage"
 application = QCoreApplication.instance() or QCoreApplication([])
@@ -65,19 +65,19 @@ def run_appimage(*arguments, **environment):
 
 def start_recorder(**environment):
     process = run_appimage("recorder", **environment)
-    wait_for(client.running)
+    wait_for(integration.running)
     wait_for(lambda: status()["state"] != "waiting")
     return process
 
 
 def stop_recorder():
-    if client.running():
-        client.call("Quit")
-    wait_for(lambda: not client.running())
+    if integration.running():
+        integration.call("Quit")
+    wait_for(lambda: not integration.running())
 
 
 def status():
-    return json.loads(client.call("Status"))
+    return json.loads(integration.call("Status"))
 
 
 def recorder_pid():
@@ -96,22 +96,22 @@ def recorder_pid():
 
 
 def today():
-    return schedule.logical_date(datetime.now(), config.load()["dayStart"])
+    return config.logical_date(datetime.now(), config.load()["dayStart"])
 
 
 def rows():
-    return store.read_day(paths.data_dir(), today())
+    return store.read_day(config.data_dir(), today())
 
 
 def clear_rows():
-    client.call("DeleteDays", json.dumps([today().isoformat()]))
+    integration.call("DeleteDays", json.dumps([today().isoformat()]))
 
 
 def set_settings(**changes):
     settings = config.load()
     settings.update(changes)
-    if client.running():
-        client.call("SetSettings", json.dumps(settings))
+    if integration.running():
+        integration.call("SetSettings", json.dumps(settings))
     else:
         config.save(settings)
 
@@ -184,7 +184,7 @@ def close_window(text):
 
 
 def desktop_entry(identifier, name, icon=""):
-    directory = paths.data_home() / "applications"
+    directory = config.data_home() / "applications"
     directory.mkdir(parents=True, exist_ok=True)
     (directory / f"{identifier}.desktop").write_text(
         f"[Desktop Entry]\nType=Application\nName={name}\nExec=true\n" + (f"Icon={icon}\n" if icon else ""))
@@ -218,25 +218,25 @@ class Pointer:
     LEFT = 0x110
 
     def __init__(self):
-        self.connection = wayland.Connection()
+        self.connection = recorder.Connection()
         self.device, version = self.connection.bind("org_kde_kwin_fake_input", 4)
         assert version >= 3
-        self.connection.send(self.device, 0, wayland.string("e2e") + wayland.string("tests"))  # authenticate
+        self.connection.send(self.device, 0, recorder.string("e2e") + recorder.string("tests"))  # authenticate
         self.connection.roundtrip()
 
     def move(self, x, y):
-        self.connection.send(self.device, 9, wayland.uint(int(x * 256), int(y * 256)))
+        self.connection.send(self.device, 9, recorder.uint(int(x * 256), int(y * 256)))
         self.connection.roundtrip()
 
     def key(self, code):
         """Presses a key given by its Linux input event code."""
         for state in (1, 0):
-            self.connection.send(self.device, 10, wayland.uint(code, state))
+            self.connection.send(self.device, 10, recorder.uint(code, state))
             self.connection.roundtrip()
             pump(0.1)
 
     def hold(self, code, down):
-        self.connection.send(self.device, 10, wayland.uint(code, 1 if down else 0))
+        self.connection.send(self.device, 10, recorder.uint(code, 1 if down else 0))
         self.connection.roundtrip()
         pump(0.1)
 
@@ -250,19 +250,19 @@ class Pointer:
         """Turns the wheel. Positive notches scroll up."""
         for _ in range(abs(notches)):
             value = int(-15 * 256 if notches > 0 else 15 * 256) & 0xFFFFFFFF
-            self.connection.send(self.device, 3, wayland.uint(0, value))
+            self.connection.send(self.device, 3, recorder.uint(0, value))
             self.connection.roundtrip()
             pump(0.15)
 
     def nudge(self):
-        self.connection.send(self.device, 1, wayland.uint(256, 256))  # relative motion
+        self.connection.send(self.device, 1, recorder.uint(256, 256))  # relative motion
         self.connection.roundtrip()
 
     def click(self, x, y):
         self.move(x, y)
         pump(0.3)
         for state in (1, 0):
-            self.connection.send(self.device, 2, wayland.uint(self.LEFT, state))
+            self.connection.send(self.device, 2, recorder.uint(self.LEFT, state))
             self.connection.roundtrip()
             pump(0.1)
 

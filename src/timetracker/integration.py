@@ -1,16 +1,64 @@
-"""The "Start with PC" and "Desktop widget" switches.
+"""What the program puts on the desktop, and how its parts reach the recorder.
 
-While either is on, an application menu entry is present. With both off,
-nothing of the program remains outside its own file, settings and records.
+The switches "Launch at login" and "Desktop widget" add their entries, and while either
+is on an application menu entry is present. With both off, nothing remains outside the
+program's own file, settings and records.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
-from . import APP_NAME, DESKTOP_ID, WIDGET_ID, client, paths
+from . import (APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, WIDGET_ID, config)
+
+# Requests to the recorder, and starting it
+
+class Unavailable(Exception):
+    pass
+
+
+def call(method, *arguments, timeout=5000):
+    message = QDBusMessage.createMethodCall(RECORDER_SERVICE, RECORDER_PATH, RECORDER_SERVICE, method)
+    message.setArguments(list(arguments))
+    reply = QDBusConnection.sessionBus().call(message, QDBus.CallMode.Block, timeout)
+    if reply.type() == QDBusMessage.MessageType.ErrorMessage:
+        raise Unavailable(reply.errorMessage())
+    values = reply.arguments()
+    return values[0] if values else None
+
+
+def running():
+    bus = QDBusConnection.sessionBus()
+    return bus.isConnected() and bus.interface().isServiceRegistered(RECORDER_SERVICE).value()
+
+
+def launcher():
+    """The command that starts this program."""
+    appimage = os.environ.get("APPIMAGE")
+    if appimage:
+        return [appimage]
+    return [sys.executable, str(Path(__file__).resolve().parents[1] / "main.py")]
+
+
+def recorder_command():
+    return launcher() + ["recorder"]
+
+
+def start_recorder():
+    command = recorder_command()
+    if running():
+        return
+    # A separate session keeps the recorder running after the app closes.
+    subprocess.Popen(command, start_new_session=True, stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd="/")
+
+
+# Switches and the widget
 
 PACKAGE = Path(__file__).parent
 WIDGET_SIZE = (360, 300)
@@ -22,19 +70,19 @@ class IntegrationError(Exception):
 
 
 def autostart_file():
-    return paths.config_home() / "autostart" / f"{DESKTOP_ID}.desktop"
+    return config.config_home() / "autostart" / f"{DESKTOP_ID}.desktop"
 
 
 def menu_file():
-    return paths.data_home() / "applications" / f"{DESKTOP_ID}.desktop"
+    return config.data_home() / "applications" / f"{DESKTOP_ID}.desktop"
 
 
 def icon_file():
-    return paths.data_home() / "icons" / "hicolor" / "scalable" / "apps" / f"{DESKTOP_ID}.svg"
+    return config.data_home() / "icons" / "hicolor" / "scalable" / "apps" / f"{DESKTOP_ID}.svg"
 
 
 def widget_dir():
-    return paths.data_home() / "plasma" / "plasmoids" / WIDGET_ID
+    return config.data_home() / "plasma" / "plasmoids" / WIDGET_ID
 
 
 def exec_value(arguments):
@@ -55,15 +103,15 @@ def _entry(name, arguments, extra=""):
 def _write(path, text):
     path.parent.mkdir(parents=True, exist_ok=True)
     if not path.exists() or path.read_text(encoding="utf-8") != text:
-        paths.write_atomic(path, text, mode=0o644)
+        config.write_atomic(path, text, mode=0o644)
 
 
 def _autostart_text():
-    return _entry(f"{APP_NAME} recorder", client.launcher() + ["recorder"])
+    return _entry(f"{APP_NAME} recorder", launcher() + ["recorder"])
 
 
 def _menu_text():
-    return _entry(APP_NAME, client.launcher(), "Categories=Utility;\nComment=Record of the windows you use\n"
+    return _entry(APP_NAME, launcher(), "Categories=Utility;\nComment=Record of the windows you use\n"
                                               f"StartupWMClass={DESKTOP_ID}\n")
 
 

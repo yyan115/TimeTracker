@@ -6,9 +6,9 @@ from pathlib import Path
 import subprocess
 import time
 
-from lib import (Pointer, TestWindow, activate, check, clear_rows, client, close_window, config,
-                 describe, desktop_entry, finish, install_appimage, kwin, paths, pump, recorder_pid, rows, run_appimage,
-                 set_settings, start_recorder, status, stop_recorder, today, wait_for, window_with, windows)
+from lib import (Pointer, TestWindow, activate, check, clear_rows, integration, close_window, config, describe,
+                 desktop_entry, finish, install_appimage, kwin, pump, recorder_pid, rows, run_appimage, set_settings,
+                 start_recorder, status, stop_recorder, today, wait_for, window_with, windows)
 
 
 def cpu_seconds(pid):
@@ -23,7 +23,7 @@ desktop_entry("test.game", "Game")
 print("== Opening the program")
 program = run_appimage()
 check("1 running the AppImage opens the window", wait_for(lambda: window_with("Time Tracker"), 30))
-check("1 opening the window starts the recorder", wait_for(client.running))
+check("1 opening the window starts the recorder", wait_for(integration.running))
 pid = recorder_pid()
 second = run_appimage()
 second.wait(timeout=30)
@@ -32,7 +32,7 @@ check("1 a second launch does not open a second window",
 close_window("Time Tracker")
 program.wait(timeout=30)
 pump(2)
-check("recorder keeps running after the window is closed", client.running() and recorder_pid() == pid)
+check("recorder keeps running after the window is closed", integration.running() and recorder_pid() == pid)
 
 print("== Network")
 details = Path(f"/proc/{pid}/status").read_text()
@@ -66,10 +66,10 @@ if len(got) == 3:
               abs(got[2].start - back), abs(got[0].start - start)]
     check("2 times are accurate to the second", max(errors) <= 1.5, f"largest difference {max(errors):.2f}s")
     check("2 consecutive rows share their boundary", got[0].end == got[1].start and got[1].end == got[2].start)
-now = client.call("Now")
+now = integration.call("Now")
 check("2 the live view lists the focused and other windows",
       '"focused": {"app": "Editor", "title": "Chapter one"}' in now and '{"app": "Game", "title": "Level 1"}' in now, now)
-header = store_path = paths.data_dir() / f"{today().isoformat()}.csv"
+header = store_path = config.data_dir() / f"{today().isoformat()}.csv"
 check("records are a CSV file per day, readable by the owner only",
       store_path.read_text().startswith("Start,End,Seconds,App,Title,Also open,Input\n")
       and store_path.stat().st_mode & 0o777 == 0o600)
@@ -111,7 +111,7 @@ check("10 CPU under 1% while nothing changes", quiet < 1.0, f"{quiet:.2f}%")
 print("== Pause")
 clear_rows()
 pump(3)
-client.call("SetPaused", True)
+integration.call("SetPaused", True)
 paused_at = time.time()
 pump(5)
 activate("Level 1")
@@ -121,7 +121,7 @@ check("4 paused time is not recorded", max(r.end for r in rows()) <= paused_at +
 stop_recorder()
 start_recorder()
 check("pause stays on after the recorder restarts", status()["state"] == "paused")
-client.call("SetPaused", False)
+integration.call("SetPaused", False)
 pump(3)
 got = rows()
 check("4 recording resumes", got[-1].app == "Game" and got[-1].start >= paused_at + 7, describe(got))
@@ -187,12 +187,12 @@ set_settings(excluded=["Private Browsing", "diary"])
 editor.send("title My secret diary")
 activate("My secret diary")
 pump(4)
-text = (paths.data_dir() / f"{today().isoformat()}.csv").read_text()
+text = (config.data_dir() / f"{today().isoformat()}.csv").read_text()
 got = rows()
 check("6 an excluded title is not saved", "secret" not in text and got[-1].app == "Editor" and got[-1].title == "",
       describe(got))
-check("6 the live view hides an excluded title", "secret" not in client.call("Now"))
-runtime = paths.runtime_dir() / "status.json"
+check("6 the live view hides an excluded title", "secret" not in integration.call("Now"))
+runtime = config.runtime_dir() / "status.json"
 wait_for(lambda: '"title": ""' in runtime.read_text(), 15)
 check("6 the widget status file holds no excluded title", "secret" not in runtime.read_text())
 set_settings(excluded=["Private Browsing"])
@@ -200,7 +200,7 @@ editor.send("title Chapter one")
 
 print("== Deleting")
 pump(3)
-removed = client.call("DeleteDays", '["%s"]' % today().isoformat())
+removed = integration.call("DeleteDays", '["%s"]' % today().isoformat())
 deleted_at = time.time()
 pump(3)
 check("7 delete removes records and recording continues",
@@ -213,20 +213,20 @@ activate("Chapter one")
 pump(4)
 before = rows()
 level = next(r for r in before if r.app == "Game")
-older = paths.data_dir() / f"{(today() - timedelta(days=2)).isoformat()}.csv"
+older = config.data_dir() / f"{(today() - timedelta(days=2)).isoformat()}.csv"
 older.write_text("Start,End,Seconds,App,Title,Also open,Input\n")
-client.call("DeleteDays", json.dumps([(today() - timedelta(days=2)).isoformat()]))
+integration.call("DeleteDays", json.dumps([(today() - timedelta(days=2)).isoformat()]))
 pump(7)
 starts = [r.start for r in rows()]
 check("n7 deleting another day while recording adds no second copy of a row",
       len(starts) == len(set(starts)), describe(rows()))
-gone = client.call("DeleteEntry", json.dumps({"start": level.start, "app": level.app, "title": level.title}))
+gone = integration.call("DeleteEntry", json.dumps({"start": level.start, "app": level.app, "title": level.title}))
 pump(3)
 check("n7 the recorder deletes one entry and keeps the others",
       gone and not any(r.start == level.start for r in rows()) and len(rows()) >= len(before) - 1, describe(rows()))
 
 print("== Auto-delete")
-old = paths.data_dir() / f"{(today() - timedelta(days=40)).isoformat()}.csv"
+old = config.data_dir() / f"{(today() - timedelta(days=40)).isoformat()}.csv"
 old.write_text("Start,End,Seconds,App,Title,Also open,Input\n")
 set_settings(autoDeleteDays=0)
 check("7 auto-delete off keeps old records", old.exists())
@@ -240,7 +240,7 @@ current = datetime.now()
 moved = (current + timedelta(minutes=2)).strftime("%H:%M")
 set_settings(dayStart=moved)
 pump(3)
-yesterday = paths.data_dir() / f"{(current - timedelta(days=1)).date().isoformat()}.csv"
+yesterday = config.data_dir() / f"{(current - timedelta(days=1)).date().isoformat()}.csv"
 check("7 a later day start files the time under the previous day", yesterday.exists())
 set_settings(dayStart="04:00")
 yesterday.unlink(missing_ok=True)
@@ -261,7 +261,7 @@ stop_recorder()
 loaded = subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
                          "isScriptLoaded", "s", "time-tracker-windows"], capture_output=True, text=True).stdout
 check("stopping unloads the window reporter and removes the status file",
-      loaded.strip() == "b false" and not (paths.runtime_dir() / "status.json").exists(), loaded.strip())
+      loaded.strip() == "b false" and not (config.runtime_dir() / "status.json").exists(), loaded.strip())
 check("stopping completes the last row", abs(rows()[-1].end - stopped_at) <= 2)
 
 print("== Screen lock")

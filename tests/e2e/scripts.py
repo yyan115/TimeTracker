@@ -5,7 +5,8 @@ unloaded the next can receive a number that is already taken.
 """
 import subprocess
 
-from lib import BASE, check, client, finish, install_appimage, pump, rows, run_appimage, status, stop_recorder, wait_for
+from lib import (BASE, check, integration, finish, install_appimage, pump, rows, run_appimage, status, stop_recorder,
+                 wait_for)
 
 
 def scripting(method, *arguments):
@@ -28,7 +29,7 @@ other_script("other-two")
 scripting("unloadScript", "s", "other-one")
 
 run_appimage("recorder")
-wait_for(client.running)
+wait_for(integration.running)
 recording = wait_for(lambda: status()["state"] == "recording", 20)
 pump(3)
 check("the reporter runs when its script number is already taken", recording and rows(),

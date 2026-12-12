@@ -1,20 +1,221 @@
-"""The background recorder. The only process that writes records."""
+"""The background recorder, the only process that writes records.
+
+It gets the window list from a script in KWin and the idle time from Wayland, and it
+cannot open network connections.
+"""
+import ctypes
 from dataclasses import replace
 from datetime import datetime, timedelta
+import errno
 import json
 import os
 from pathlib import Path
 import signal
+import socket
+import struct
 import sys
 import time
 
 from PySide6.QtCore import ClassInfo, QCoreApplication, QObject, QProcess, QSocketNotifier, QTimer, SLOT, Slot
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
-from . import (APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, VERSION, clock, config, history, integration,
-               marks, paths, reminders, schedule, states, store, titles, wayland)
-from .appnames import AppNames
-from .engine import DESKTOP, Engine, Window
+from . import APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, VERSION, config, history, integration, store
+from .apps import AppNames
+from .engine import (DESKTOP, Engine, Window, due_reminders, is_excluded, reminder_key, reminder_message,
+                     without_app)
+
+# Idle time. Python has no bindings for the ext-idle-notify protocol of Wayland, so the
+# messages are written directly.
+
+DISPLAY = 1
+
+
+def string(value):
+    data = value.encode() + b"\0"
+    return struct.pack("=I", len(data)) + data + b"\0" * (-len(data) % 4)
+
+
+def uint(*values):
+    return struct.pack(f"={len(values)}I", *values)
+
+
+class Connection:
+    def __init__(self, name=None):
+        name = name or os.environ.get("WAYLAND_DISPLAY") or "wayland-0"
+        if not os.path.isabs(name):
+            name = os.path.join(os.environ["XDG_RUNTIME_DIR"], name)
+        self.socket = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.socket.settimeout(5)
+        self.socket.connect(name)
+        self.buffer = b""
+        self.last_id = DISPLAY
+        self.handlers = {DISPLAY: self._display_event}
+        self.globals = {}
+        self.registry = self.new_id(self._registry_event)
+        self.send(DISPLAY, 1, uint(self.registry))  # get_registry
+        self.roundtrip()
+
+    def fileno(self):
+        return self.socket.fileno()
+
+    def close(self):
+        self.socket.close()
+
+    def new_id(self, handler=None):
+        self.last_id += 1
+        self.handlers[self.last_id] = handler or (lambda opcode, body: None)
+        return self.last_id
+
+    def send(self, target, opcode, body=b""):
+        self.socket.sendall(uint(target, (8 + len(body)) << 16 | opcode) + body)
+
+    def bind(self, interface, version, handler=None):
+        name, available = self.globals[interface]
+        version = min(version, available)
+        identifier = self.new_id(handler)
+        self.send(self.registry, 0, uint(name) + string(interface) + uint(version, identifier))
+        return identifier, version
+
+    def dispatch(self):
+        """Reads from the socket once and handles every complete message."""
+        data = self.socket.recv(65536)
+        if not data:
+            raise ConnectionError("The display connection closed.")
+        self.buffer += data
+        while len(self.buffer) >= 8:
+            target, word = struct.unpack_from("=II", self.buffer)
+            size, opcode = word >> 16, word & 0xFFFF
+            if size < 8 or len(self.buffer) < size:
+                break
+            body, self.buffer = self.buffer[8:size], self.buffer[size:]
+            handler = self.handlers.get(target)
+            if handler:
+                handler(opcode, body)
+
+    def roundtrip(self):
+        done = []
+        callback = self.new_id(lambda opcode, body: done.append(True))
+        self.send(DISPLAY, 0, uint(callback))  # sync
+        while not done:
+            self.dispatch()
+
+    def _display_event(self, opcode, body):
+        if opcode == 0:  # error(object, code, message)
+            code = struct.unpack_from("=II", body)[1]
+            message = body[12:].split(b"\0")[0].decode(errors="replace")
+            raise ConnectionError(f"Wayland protocol error {code}: {message}")
+
+    def _registry_event(self, opcode, body):
+        if opcode == 0:
+            name, length = struct.unpack_from("=II", body)
+            interface = body[8:8 + length - 1].decode()
+            version = struct.unpack_from("=I", body, 8 + length + (-length % 4))[0]
+            self.globals.setdefault(interface, (name, version))
+
+
+class IdleWatcher:
+    """Calls on_idle after `seconds` without input and on_resume on the next input."""
+
+    def __init__(self, seconds, on_idle, on_resume, display=None):
+        self.on_idle = on_idle
+        self.on_resume = on_resume
+        self.connection = Connection(display)
+        connection = self.connection
+        if "ext_idle_notifier_v1" not in connection.globals or "wl_seat" not in connection.globals:
+            raise ConnectionError("The compositor does not report input idle time.")
+        self.seat, _ = connection.bind("wl_seat", 1)
+        self.notifier, self.version = connection.bind("ext_idle_notifier_v1", 2)
+        self.notification = None
+        self.watch(seconds)
+
+    def watch(self, seconds):
+        connection = self.connection
+        if self.notification:
+            connection.send(self.notification, 0)  # destroy
+        self.notification = connection.new_id(self._event)
+        # Version 2 measures input only, so a playing video does not hide idleness.
+        opcode = 2 if self.version >= 2 else 1
+        connection.send(self.notifier, opcode, uint(self.notification, int(seconds * 1000), self.seat))
+        connection.roundtrip()
+
+    def _event(self, opcode, body):
+        if opcode == 0:
+            self.on_idle()
+        elif opcode == 1:
+            self.on_resume()
+
+    def fileno(self):
+        return self.connection.fileno()
+
+    def dispatch(self):
+        self.connection.dispatch()
+
+    def close(self):
+        self.connection.close()
+
+
+# A seccomp filter that allows local (AF_UNIX) sockets only, for the rest of the process's life
+
+ALLOW = 0x7FFF0000
+ERRNO = 0x00050000
+CMP_EQ = 4
+CMP_GE = 5
+FILTER_TSYNC = 4
+HIGHEST_FAMILY = 64
+
+
+class _Comparison(ctypes.Structure):
+    _fields_ = [("arg", ctypes.c_uint), ("op", ctypes.c_int),
+                ("datum_a", ctypes.c_uint64), ("datum_b", ctypes.c_uint64)]
+
+
+def block_network():
+    """Applies the filter. Raises OSError if it cannot be applied."""
+    library = ctypes.CDLL("libseccomp.so.2", use_errno=True)
+    library.seccomp_init.restype = ctypes.c_void_p
+    library.seccomp_init.argtypes = [ctypes.c_uint32]
+    library.seccomp_attr_set.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32]
+    library.seccomp_rule_add_array.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int,
+                                               ctypes.c_uint, ctypes.POINTER(_Comparison)]
+    library.seccomp_load.argtypes = [ctypes.c_void_p]
+    library.seccomp_release.argtypes = [ctypes.c_void_p]
+    context = library.seccomp_init(ALLOW)
+    if not context:
+        raise OSError("seccomp is unavailable")
+    try:
+        if library.seccomp_attr_set(context, FILTER_TSYNC, 1):
+            raise OSError("seccomp thread synchronisation is unavailable")
+        deny = ERRNO | errno.EPERM
+        create = library.seccomp_syscall_resolve_name(b"socket")
+        rules = [(CMP_EQ, family) for family in range(HIGHEST_FAMILY) if family != socket.AF_UNIX]
+        rules.append((CMP_GE, HIGHEST_FAMILY))
+        for operator, family in rules:
+            comparison = _Comparison(0, operator, family, 0)
+            if library.seccomp_rule_add_array(context, deny, create, 1, ctypes.byref(comparison)):
+                raise OSError("seccomp rule was rejected")
+        # io_uring can create sockets without the socket system call.
+        ring = library.seccomp_syscall_resolve_name(b"io_uring_setup")
+        if library.seccomp_rule_add_array(context, deny, ring, 0, None):
+            raise OSError("seccomp rule was rejected")
+        result = library.seccomp_load(context)
+        if result:
+            raise OSError(-result, "seccomp filter could not be loaded")
+    finally:
+        library.seccomp_release(context)
+    verify_network_blocked()
+
+
+def verify_network_blocked():
+    """Raises OSError if an internet socket can still be created."""
+    for family in (socket.AF_INET, socket.AF_INET6):
+        try:
+            socket.socket(family, socket.SOCK_STREAM).close()
+        except PermissionError:
+            continue
+        raise OSError("network access is not blocked")
+
+
+# The recorder
 
 KWIN_SCRIPT_NAME = "time-tracker-windows"
 # Read at startup. When the login system stops the program, the AppImage's files
@@ -52,7 +253,7 @@ class Totals:
 
     @staticmethod
     def _add(rows, view, apps, entries, before=()):
-        for piece in states.credited(states.classify(rows, view.away_seconds, view.marks, before=before)):
+        for piece in history.credited(history.classify(rows, view.away_seconds, view.marks, before=before)):
             apps[piece.app] = apps.get(piece.app, 0) + piece.seconds
             entry = (piece.app, piece.title)
             entries[entry] = entries.get(entry, 0) + piece.seconds
@@ -95,7 +296,7 @@ class Totals:
                 if earlier >= day:
                     continue
                 apps = {}
-                for piece in states.credited(history.pieces(self.root, earlier, view)):
+                for piece in history.credited(history.pieces(self.root, earlier, view)):
                     apps[piece.app] = apps.get(piece.app, 0) + piece.seconds
                 if any(apps.values()):
                     result = (key, earlier, apps)
@@ -110,8 +311,8 @@ class Recorder(QObject):
         super().__init__()
         self.application = application
         self.bus = QDBusConnection.sessionBus()
-        self.data = paths.ensure_private(paths.data_dir())
-        self.runtime = paths.ensure_private(paths.runtime_dir())
+        self.data = config.ensure_private(config.data_dir())
+        self.runtime = config.ensure_private(config.runtime_dir())
         self.settings = config.load()
         self.writer = store.Writer(self.data)
         self.totals = Totals(self.data)
@@ -190,7 +391,7 @@ class Recorder(QObject):
         # Removes a copy left by a recorder that did not exit cleanly.
         self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", KWIN_SCRIPT_NAME)
         script = self.runtime / "windows.js"
-        paths.write_atomic(script, REPORTER)
+        config.write_atomic(script, REPORTER)
         result = self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript",
                            str(script), KWIN_SCRIPT_NAME)
         # "start" runs every loaded script that is not running. Running one by its
@@ -208,7 +409,7 @@ class Recorder(QObject):
         self.stop_idle()
         self.last_idle_attempt = time.monotonic()
         try:
-            self.idle = wayland.IdleWatcher(self.settings["idleSeconds"], self.input_idle, self.input_resumed)
+            self.idle = IdleWatcher(self.settings["idleSeconds"], self.input_idle, self.input_resumed)
         except (OSError, ConnectionError, KeyError) as error:
             self.problems["idle"] = f"Idle detection is unavailable: {error}"
             return
@@ -298,7 +499,7 @@ class Recorder(QObject):
 
     def is_open(self, phrase):
         """Whether a window open now has a title or app name containing the phrase."""
-        return any(titles.is_excluded([phrase], w.title, w.app, w.app_id)
+        return any(is_excluded([phrase], w.title, w.app, w.app_id)
                    for w in self.engine.windows or () if not w.shell)
 
     def note_matches(self, now):
@@ -363,10 +564,10 @@ class Recorder(QObject):
         state = config.load_state().get("reminded")
         state = state if isinstance(state, dict) and state.get("day") == today.isoformat() else {}
         shown = set(state.get("keys", []))
-        reached = reminders.due(self.settings["reminders"], seconds, shown)
+        reached = due_reminders(self.settings["reminders"], seconds, shown)
         for reminder in reached:
-            self.notify(*reminders.message(reminder))
-            shown.add(reminders.key(reminder))
+            self.notify(*reminder_message(reminder))
+            shown.add(reminder_key(reminder))
         if reached:
             config.update_state(reminded={"day": today.isoformat(), "keys": sorted(shown)})
 
@@ -387,10 +588,10 @@ class Recorder(QObject):
 
     def view(self):
         """The away limit and the marks that decide the state of the records."""
-        return history.View(self.settings["awaySeconds"], marks.load(self.data))
+        return history.View(self.settings["awaySeconds"], store.load_marks(self.data))
 
     def today(self, now=None):
-        return schedule.logical_date(datetime.fromtimestamp(now or time.time()), self.settings["dayStart"])
+        return config.logical_date(datetime.fromtimestamp(now or time.time()), self.settings["dayStart"])
 
     def apply_retention(self):
         today = self.retention_day = self.today()
@@ -427,15 +628,15 @@ class Recorder(QObject):
                      key=lambda a: (-a[1], a[0].casefold()))[:3]
         upcoming = None
         if state == "off":
-            start = schedule.next_start(datetime.fromtimestamp(now), self.settings)
+            start = config.next_start(datetime.fromtimestamp(now), self.settings)
             if start:
-                upcoming = f"{start:%a} {clock.text(start, clock.twelve(self.settings['timeFormat']))}"
+                upcoming = f"{start:%a} {config.time_text(start, config.twelve_hours(self.settings['timeFormat']))}"
         return {
             "version": VERSION,
             "updated": int(now),
             "state": state,
             "current": None if current is None else {
-                "app": current.app, "title": titles.without_app(current.title, current.app), "since": current.start,
+                "app": current.app, "title": without_app(current.title, current.app), "since": current.start,
                 "input": current.input},
             "top": [{"app": app, "seconds": seconds} for app, seconds in top],
             "topLabel": label,
@@ -454,8 +655,8 @@ class Recorder(QObject):
             self.last_status_time = monotonic - STATUS_SECONDS + 1  # Soon, on a coming tick.
             return
         self.last_status_time = monotonic
-        paths.ensure_private(self.runtime)
-        paths.write_atomic(self.runtime / "status.json", json.dumps(self.status(now)))
+        config.ensure_private(self.runtime)
+        config.write_atomic(self.runtime / "status.json", json.dumps(self.status(now)))
 
     # Requests from the app and widget
 
@@ -576,9 +777,8 @@ class Recorder(QObject):
 
 
 def run():
-    from . import sandbox
     try:
-        sandbox.block_network()
+        block_network()
     except OSError as error:
         print(f"Recorder not started: {error}", file=sys.stderr)
         return 1

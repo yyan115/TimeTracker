@@ -9,8 +9,8 @@ import subprocess
 import sys
 import time
 
-from lib import (APPIMAGE, BASE, OUT, ROOT, activate, check, client, describe, desktop_entry, finish, install_appimage,
-                 paths, pump, recorder_pid, rows, start_recorder, status, wait_for, window_with)
+from lib import (APPIMAGE, BASE, OUT, ROOT, activate, check, integration, describe, desktop_entry, finish,
+                 install_appimage, config, pump, recorder_pid, rows, start_recorder, status, wait_for, window_with)
 
 install_appimage()
 desktop_entry("test.editor", "Editor")
@@ -67,7 +67,7 @@ for attempt in range(3):
           servers and stopped and "Traceback" not in noise and "Error" not in noise,
           f"{len(servers)} file server processes; {noise.strip().splitlines()[-1:] }")
     check(f"the last row is completed and the status file removed (run {attempt + 1})",
-          abs(rows()[-1].end - ended) <= 2 and not (paths.runtime_dir() / "status.json").exists(),
+          abs(rows()[-1].end - ended) <= 2 and not (config.runtime_dir() / "status.json").exists(),
           describe(rows()[-1:]))
 
 # At a stop the files can disappear before the recorder has finished. Here they
@@ -81,7 +81,7 @@ image = next(Path(argument).parents[3] for argument in
 for process in servers:
     os.kill(process, signal.SIGTERM)
 check("the program's files are gone while the recorder still runs",
-      wait_for(lambda: not (image / "usr").exists(), 10) and client.running(), str(image))
+      wait_for(lambda: not (image / "usr").exists(), 10) and integration.running(), str(image))
 subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
                 "unloadScript", "s", "time-tracker-windows"], capture_output=True)
 pump(14)
@@ -89,7 +89,7 @@ activate("Dungeon")
 pump(3)
 ended = time.time()
 os.kill(pid, signal.SIGTERM)
-wait_for(lambda: not client.running(), 15)
+wait_for(lambda: not integration.running(), 15)
 pump(1)
 noise = (OUT / "program.log").read_bytes()[log_start:].decode(errors="replace")
 check("the recorder needs none of its files after starting",
@@ -100,7 +100,7 @@ x11.kill()
 print("== Start with PC")
 subprocess.run([str(APPIMAGE), "autostart", "on"], capture_output=True, check=True)
 generator = Path("/usr/lib/systemd/user-generators/systemd-xdg-autostart-generator")
-units = paths.data_home().parent / "units"
+units = config.data_home().parent / "units"
 units.mkdir(parents=True)
 subprocess.run([str(generator), str(units), str(units), str(units)], check=True,
                env={**os.environ, "XDG_CONFIG_HOME": os.environ["XDG_CONFIG_HOME"], "XDG_CONFIG_DIRS": "/nonexistent"})

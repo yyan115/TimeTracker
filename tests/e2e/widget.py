@@ -16,10 +16,10 @@ config_home.mkdir(parents=True, exist_ok=True)
 scheme = "BreezeDark" if THEME == "dark" else "BreezeLight"
 shutil.copy(f"/usr/share/color-schemes/{scheme}.colors", config_home / "kdeglobals")
 
-from lib import (APPIMAGE, OUT, Pointer, TestWindow, activate, check, client, close_window, config,  # noqa: E402
-                 desktop_entry, finish, install_appimage, kwin, paths, pump, run_appimage, screenshot,
-                 set_settings, start_recorder, status, stop_recorder, store, today, wait_for, window_with,
-                 windows)
+from lib import (APPIMAGE, OUT, Pointer, TestWindow, activate, check, close_window, config,  # noqa: E402
+                 desktop_entry, finish, install_appimage, kwin, pump, run_appimage, screenshot,
+                 set_settings, start_recorder, status, stop_recorder, store, today, wait_for,
+                 window_with, windows)
 from timetracker import integration  # noqa: E402
 
 os.environ["APPIMAGE"] = str(APPIMAGE)
@@ -141,10 +141,10 @@ check("8 the widget lists at most three apps, without the bare desktop",
 # With nothing recorded today, the last day with records is shown.
 day_before = today() - timedelta(days=1)
 start = int(datetime(day_before.year, day_before.month, day_before.day, 20).timestamp())
-store.day_path(paths.data_dir(), day_before).write_bytes(store.header() + b"".join(
+store.day_path(config.data_dir(), day_before).write_bytes(store.header() + b"".join(
     store.encode(store.Row(start + offset, start + offset + seconds, app, app, (), True))
     for offset, seconds, app in ((0, 3900, "Game"), (4000, 1500, "Editor"), (6000, 600, "Chat"), (7000, 60, "Mail"))))
-client.call("DeleteDays", json.dumps([today().isoformat()]))
+integration.call("DeleteDays", json.dumps([today().isoformat()]))
 pump(5)
 check("outside recording hours with nothing today, the last day's top 3 are shown",
       status()["topLabel"] == "Yesterday" and [a["app"] for a in status()["top"]] == ["Game", "Editor", "Chat"],
@@ -204,7 +204,7 @@ check("8 the widget can be added again", code == 0 and len(placed()) == 1, outpu
 stop_recorder()
 
 print("== Removal")
-records = sorted(p.name for p in paths.data_dir().glob("*.csv"))
+records = sorted(p.name for p in config.data_dir().glob("*.csv"))
 code, output = command("widget", "off")
 check("12 switching the widget off removes it", code == 0 and placed() == [] and not integration.widget_dir().exists(), output)
 check("12 the menu entry stays while the other switch is on", integration.menu_file().exists())
@@ -223,7 +223,7 @@ for path in home.rglob("*"):
 # Plasma keeps its own caches of widgets and windows.
 unexpected = [n for n in left_over if not n.startswith(".cache/") or n.startswith(".cache/time-tracker/")]
 check("12 nothing of the program remains outside records and settings", not unexpected, str(left_over))
-check("12 records stay", records and sorted(p.name for p in paths.data_dir().glob("*.csv")) == records, str(records))
+check("12 records stay", records and sorted(p.name for p in config.data_dir().glob("*.csv")) == records, str(records))
 
 errors = [line for line in (OUT / "plasmashell.log").read_text(errors="replace").splitlines()
           if "org.timetracker" in line and ("Error" in line or "error" in line or "TypeError" in line)]

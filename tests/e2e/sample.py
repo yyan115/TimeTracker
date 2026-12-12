@@ -5,7 +5,7 @@ Everything here is invented. No real record is read.
 from datetime import datetime, timedelta
 import random
 
-from lib import desktop_entry, paths, store
+from lib import (desktop_entry, config, store)
 
 # Window identifier, name, icon.
 APPS = (
@@ -71,8 +71,8 @@ def day_rows(day, now=None, seed=0):
 
 
 def write(day, rows):
-    paths.ensure_private(paths.data_dir())
-    store.day_path(paths.data_dir(), day).write_bytes(store.header() + b"".join(store.encode(r) for r in rows))
+    config.ensure_private(config.data_dir())
+    store.day_path(config.data_dir(), day).write_bytes(store.header() + b"".join(store.encode(r) for r in rows))
 
 
 def today_rows(today, now, hours=5):

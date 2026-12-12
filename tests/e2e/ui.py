@@ -35,9 +35,9 @@ qInstallMessageHandler(record_message)
 from PySide6.QtCore import QPointF, Qt  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
-from lib import (APPIMAGE, OUT, Pointer, TestWindow, close_window, screenshot, activate, check, client, config, desktop_entry, finish,  # noqa: E402
-                 install_appimage, paths, pump, set_settings, start_recorder, status, stop_recorder, store, today,
-                 wait_for, window_with, windows)
+from lib import (APPIMAGE, OUT, Pointer, TestWindow, close_window, screenshot, activate, check, config,  # noqa: E402
+                 desktop_entry, finish, install_appimage, pump, set_settings, start_recorder, status,
+                 stop_recorder, store, today, wait_for, window_with, windows)
 from timetracker import app as gui, integration  # noqa: E402
 import design  # noqa: E402
 import uikit  # noqa: E402
@@ -56,8 +56,8 @@ def seed(day, entries, hour=9):
     for app, title, minutes, also, active in entries:
         rows.append(store.Row(clock, clock + int(minutes * 60), app, title, tuple(also), active))
         clock += int(minutes * 60)
-    paths.ensure_private(paths.data_dir())
-    store.day_path(paths.data_dir(), day).write_bytes(store.header() + b"".join(store.encode(r) for r in rows))
+    config.ensure_private(config.data_dir())
+    store.day_path(config.data_dir(), day).write_bytes(store.header() + b"".join(store.encode(r) for r in rows))
     return rows
 
 
@@ -212,7 +212,7 @@ click("expandApp_Editor")
 check("n3 collapsing hides the titles", all(row[0] == "app" for row in total_rows()))
 design.show_periods()
 click("period_week")
-today_rows = len([r for r in store.read_day(paths.data_dir(), base) if r.seconds > 0])
+today_rows = len([r for r in store.read_day(config.data_dir(), base) if r.seconds > 0])
 check("7 Last 7 days adds the days together", abs(timeline.rowCount() - len(SAMPLE) - 3 - today_rows) <= 1,
       f"{timeline.rowCount()} rows, {today_rows} of them today")
 shot("history-week")
@@ -272,7 +272,7 @@ check("7 the result of the export is reported", (label("historyMessage") or "").
 window.requestActivate()
 pump(1)
 
-yesterday_file = store.day_path(paths.data_dir(), base - timedelta(days=1))
+yesterday_file = store.day_path(config.data_dir(), base - timedelta(days=1))
 
 print("== Deleting single entries")
 
@@ -305,18 +305,18 @@ check("n7 deleting an entry asks first and names it",
       label("deleteTitle") or label("entryText"))
 shot("history-entry-delete")
 click("cancelEntryButton")
-check("n7 Cancel keeps the entry", len(store.read_day(paths.data_dir(), base - timedelta(days=1))) == len(SAMPLE))
+check("n7 Cancel keeps the entry", len(store.read_day(config.data_dir(), base - timedelta(days=1))) == len(SAMPLE))
 QTest.mouseClick(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, middle(train(), 0.4))
 pump(0.8)
 check("n7 a right click offers the same action", find("deleteEntryMenuItem") is not None)
 shot("history-entry-menu")
 click("deleteEntryMenuItem")
 click("confirmEntryButton")
-left = store.read_day(paths.data_dir(), base - timedelta(days=1))
+left = store.read_day(config.data_dir(), base - timedelta(days=1))
 check("n7 only that entry is deleted",
       len(left) == len(SAMPLE) - 1 and not any(r.title.startswith("Train times") for r in left)
       and timeline.rowCount() == len(SAMPLE) - 1, f"{len(left)} rows, {label('historyMessage')}")
-today_before = [r.start for r in store.read_day(paths.data_dir(), base)]
+today_before = [r.start for r in store.read_day(config.data_dir(), base)]
 check("n7 no row of today is doubled", len(today_before) == len(set(today_before)), str(today_before))
 
 print("== Excluding from History")
@@ -378,7 +378,7 @@ print("== Settings")
 design.open_page("settings")
 shot("settings")
 design.reveal("dataPathField")
-check("7 the data location is shown", find("dataPathField").property("text") == str(paths.data_dir()))
+check("7 the data location is shown", find("dataPathField").property("text") == str(config.data_dir()))
 design.reveal("startWithPcSwitch")
 click("startWithPcSwitch")
 entry = integration.autostart_file()
@@ -403,7 +403,7 @@ def background():
 
 
 def saved_window():
-    return json.loads((paths.config_dir() / "window.json").read_text())
+    return json.loads((config.config_dir() / "window.json").read_text())
 
 
 print("== Theme")
@@ -466,7 +466,7 @@ keys.scroll(-2)
 pump(0.5)
 check("n2 scrolling without Ctrl changes nothing", appearance.property("zoom") == 1.25)
 check("n2 the size is saved", saved_window()["zoom"] == 1.25)
-from timetracker.appearance import Appearance  # noqa: E402
+from timetracker.app import Appearance  # noqa: E402
 check("n2 a new window starts with the saved size", Appearance(qt_application).property("zoom") == 1.25)
 def covered(bar_name, cell_names):
     """Cells whose right end lies under a visible scroll bar."""
@@ -589,7 +589,7 @@ type_into("dayStartField", "04:00")
 
 
 design.reveal_auto_delete()
-old_file = store.day_path(paths.data_dir(), old_month)
+old_file = store.day_path(config.data_dir(), old_month)
 choose("autoDeleteCombo", 2)
 check("7 turning on auto-delete asks first", find("confirmAutoDeleteButton") is not None and old_file.exists())
 shot("settings-auto-delete")
@@ -747,8 +747,8 @@ check("7 a stopped recorder is reported", label("stateLabel") == "Recorder not r
       and find("startButton") is not None and find("pauseButton") is None, label("stateLabel"))
 shot("now-stopped")
 click("startButton")
-check("7 Start recorder starts it", wait_for(client.running, 20) and wait_for(lambda: label("stateLabel") == "Recording", 10),
-      f"running {client.running()}, the window says {label('stateLabel')!r}")
+check("7 Start recorder starts it", wait_for(integration.running, 20) and wait_for(lambda: label("stateLabel") == "Recording", 10),
+      f"running {integration.running()}, the window says {label('stateLabel')!r}")
 
 print("== Today's summary")
 stop_recorder()  # The records stand still while they are compared.

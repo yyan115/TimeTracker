@@ -1,4 +1,6 @@
-"""The application window and the backend its QML uses."""
+"""The application window, the backend its QML uses, and its theme and text size.
+"""
+import configparser
 from datetime import datetime, timedelta
 import json
 import os
@@ -6,18 +8,221 @@ from pathlib import Path
 import sys
 import time
 
-from PySide6.QtCore import (ClassInfo, Property, QAbstractListModel, QByteArray, QModelIndex, QObject, Qt, QUrl, Slot)
+from PySide6.QtCore import (ClassInfo, Property, QAbstractListModel, QByteArray, QEvent, QModelIndex, QObject, Qt, QUrl,
+                            Signal, Slot)
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
-from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QPalette
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
-from . import (APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, VERSION, appcolors, client, clock, config, history,
-               integration, marks, paths, schedule, states, store, suggestions, titles)
-from .appearance import Appearance
-from .appicons import AppIcons
-from .engine import DESKTOP
+from . import APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, VERSION, config, history, integration, store
+from .apps import AppIcons, update_colors
+from .engine import DESKTOP, without_app
+
+# Theme and text size of the window. The desktop widget follows the desktop.
+
+THEMES = ("system", "light", "dark")
+SCHEMES = {name: Path(f"/usr/share/color-schemes/Breeze{name.title()}.colors") for name in ("light", "dark")}
+ZOOM_LEVELS = (0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0)
+WHEEL_STEP = 120  # One notch of a mouse wheel, in eighths of a degree.
+SCHEME_PROPERTY = "KDE_COLOR_SCHEME_PATH"  # Read by KDE's styles and icons.
+
+
+def palette_from(path):
+    """A Qt palette from a KDE colour scheme file, or None if it cannot be read."""
+    parser = configparser.RawConfigParser(strict=False, interpolation=None)
+    parser.optionxform = str
+    try:
+        if not parser.read(path, encoding="utf-8"):
+            return None
+
+        def colour(group, name):
+            return QColor(*(int(part) for part in parser[f"Colors:{group}"][name].split(",")[:3]))
+
+        roles = {
+            QPalette.ColorRole.Window: colour("Window", "BackgroundNormal"),
+            QPalette.ColorRole.WindowText: colour("Window", "ForegroundNormal"),
+            QPalette.ColorRole.Base: colour("View", "BackgroundNormal"),
+            QPalette.ColorRole.AlternateBase: colour("View", "BackgroundAlternate"),
+            QPalette.ColorRole.Text: colour("View", "ForegroundNormal"),
+            QPalette.ColorRole.PlaceholderText: colour("View", "ForegroundInactive"),
+            QPalette.ColorRole.Link: colour("View", "ForegroundLink"),
+            QPalette.ColorRole.LinkVisited: colour("View", "ForegroundVisited"),
+            QPalette.ColorRole.Button: colour("Button", "BackgroundNormal"),
+            QPalette.ColorRole.ButtonText: colour("Button", "ForegroundNormal"),
+            QPalette.ColorRole.Highlight: colour("Selection", "BackgroundNormal"),
+            QPalette.ColorRole.HighlightedText: colour("Selection", "ForegroundNormal"),
+            QPalette.ColorRole.ToolTipBase: colour("Tooltip", "BackgroundNormal"),
+            QPalette.ColorRole.ToolTipText: colour("Tooltip", "ForegroundNormal"),
+        }
+    except (KeyError, ValueError, OSError, configparser.Error):
+        return None
+    palette = QPalette()
+    for role, value in roles.items():
+        palette.setColor(role, value)
+    window = roles[QPalette.ColorRole.Window]
+    for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
+        text = roles[role]
+        faded = QColor(*((a + b) // 2 for a, b in zip(text.getRgb()[:3], window.getRgb()[:3])))
+        palette.setColor(QPalette.ColorGroup.Disabled, role, faded)
+    return palette
+
+
+def nearest_level(zoom):
+    return min(ZOOM_LEVELS, key=lambda level: abs(level - zoom))
+
+
+def _window_file():
+    return config.config_dir() / "window.json"
+
+
+def _saved_window():
+    try:
+        saved = json.loads(_window_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return saved if isinstance(saved, dict) else {}
+
+
+class Appearance(QObject):
+    changed = Signal()
+
+    def __init__(self, application, parent=None):
+        super().__init__(parent)
+        self.application = application
+        self.base_font = QFont(application.font())
+        self._wheel = 0
+        self._wheel_held = False  # Whether a control under the pointer uses Ctrl + scroll itself.
+        self._theme, self._zoom = "system", 1.0
+        try:
+            saved = _saved_window()
+            if saved.get("theme") in THEMES:
+                self._theme = saved["theme"]
+            self._zoom = nearest_level(float(saved.get("zoom", 1.0)))
+        except (ValueError, TypeError):
+            pass
+
+    def _save(self):
+        try:
+            config.ensure_private(config.config_dir())
+            config.write_atomic(_window_file(), json.dumps({"theme": self._theme, "zoom": self._zoom}) + "\n")
+        except OSError:
+            pass  # The choice still applies to this window.
+
+    def apply(self):
+        self._apply_theme()
+        self._apply_zoom()
+
+    def _apply_theme(self):
+        palette = palette_from(SCHEMES[self._theme]) if self._theme in SCHEMES else None
+        if palette is not None:
+            self.application.setProperty(SCHEME_PROPERTY, str(SCHEMES[self._theme]))
+            self.application.setPalette(palette)
+        elif self.application.property(SCHEME_PROPERTY):
+            self.application.setProperty(SCHEME_PROPERTY, None)
+            self.application.setPalette(QPalette())  # Back to the desktop's colours.
+
+    def _font(self):
+        font = QFont(self.base_font)
+        font.setPointSizeF(self.base_font.pointSizeF() * self._zoom)
+        return font
+
+    def _apply_zoom(self):
+        self.application.setFont(self._font())
+        self.changed.emit()
+
+    # Values for QML
+
+    @Property(str, notify=changed)
+    def theme(self):
+        return self._theme
+
+    @Property(bool, notify=changed)
+    def dark(self):
+        """Whether the colors in use are a dark scheme."""
+        return self.application.palette().color(QPalette.ColorRole.Window).lightness() < 128
+
+    @Property(float, notify=changed)
+    def zoom(self):
+        return self._zoom
+
+    @Property(float, notify=changed)
+    def fontSize(self):
+        return self._font().pointSizeF()
+
+    @Property(int, notify=changed)
+    def unit(self):
+        """The line height, the measure for column widths and row heights."""
+        return QFontMetrics(self._font()).height()
+
+    @Property("QVariantList", constant=True)
+    def zoomLevels(self):
+        return list(ZOOM_LEVELS)
+
+    @Slot(str)
+    def setTheme(self, theme):
+        if theme in THEMES and theme != self._theme:
+            self._theme = theme
+            self._save()
+            self._apply_theme()
+            self.changed.emit()
+
+    @Slot(float)
+    def setZoom(self, zoom):
+        level = nearest_level(zoom)
+        if level != self._zoom:
+            self._zoom = level
+            self._save()
+            self._apply_zoom()
+
+    @Slot(bool)
+    def holdWheel(self, held):
+        self._wheel_held = held
+
+    def turn_wheel(self, delta):
+        """One step per notch, however large a value the mouse reports for it.
+
+        Touchpads and fine wheels send small values, which add up to one step.
+        """
+        if (delta > 0) != (self._wheel > 0):
+            self._wheel = 0
+        self._wheel += delta
+        if abs(self._wheel) >= WHEEL_STEP:
+            self.step(1 if self._wheel > 0 else -1)
+            self._wheel = 0
+
+    def step(self, amount):
+        index = ZOOM_LEVELS.index(self._zoom) + amount
+        self.setZoom(ZOOM_LEVELS[max(0, min(index, len(ZOOM_LEVELS) - 1))])
+
+    # Ctrl + scroll, Ctrl + plus, Ctrl + minus and Ctrl + 0
+
+    def eventFilter(self, watched, event):
+        kind = event.type()
+        if kind == QEvent.Type.ApplicationPaletteChange:
+            self.changed.emit()  # The desktop's colors were changed.
+        if kind not in (QEvent.Type.Wheel, QEvent.Type.KeyPress):
+            return False
+        if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            return False
+        if kind == QEvent.Type.Wheel:
+            if self._wheel_held:
+                return False
+            self.turn_wheel(event.angleDelta().y())
+            return True
+        if event.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
+            self.step(1)
+        elif event.key() in (Qt.Key.Key_Minus, Qt.Key.Key_Underscore):
+            self.step(-1)
+        elif event.key() == Qt.Key.Key_0:
+            self.setZoom(1.0)
+        else:
+            return False
+        return True
+
+
+# The window
 
 QML = Path(__file__).parent / "qml"
 ICON = Path(__file__).parent / "icon.svg"
@@ -64,23 +269,23 @@ class TimelineModel(QAbstractListModel):
         name = self.ROLES[number]
         if name == "day":
             # Rows shortly after midnight are headed by the day they are filed under.
-            return history.day_label(schedule.logical_date(datetime.fromtimestamp(row.start), self.day_start))
+            return history.day_label(config.logical_date(datetime.fromtimestamp(row.start), self.day_start))
         if name in ("start", "end"):
-            return clock.text(datetime.fromtimestamp(getattr(row, name)), self.twelve, seconds=True)
+            return config.time_text(datetime.fromtimestamp(getattr(row, name)), self.twelve, seconds=True)
         if name in ("startShort", "endShort"):
-            return clock.text(datetime.fromtimestamp(getattr(row, name[:-5])), self.twelve)
+            return config.time_text(datetime.fromtimestamp(getattr(row, name[:-5])), self.twelve)
         if name in ("startTime", "endTime"):
             return getattr(row, name[:-4])  # Seconds since 1970, for marking the entry.
         if name == "shownTitle":
-            return titles.without_app(row.title, row.app)
+            return without_app(row.title, row.app)
         if name in ("icon", "slot"):
             return self.decorate(row.app)[name]
         if name == "duration":
             return history.format_duration(row.seconds)
         if name == "idle":
-            return history.state_of(row) != states.ACTIVE
+            return history.state_of(row) != history.ACTIVE
         if name == "away":
-            return history.state_of(row) == states.AWAY
+            return history.state_of(row) == history.AWAY
         if name == "stamp":
             return str(getattr(row, "origin", row.start))  # Identifies the entry when it is deleted.
         return getattr(row, name)
@@ -110,7 +315,7 @@ class TotalsModel(QAbstractListModel):
 
     def _title_rows(self, app):
         def shown(title):
-            return titles.without_app(title, app["app"]) or title or "No title"
+            return without_app(title, app["app"]) or title or "No title"
 
         return [{"kind": "title", "app": app["app"], "label": shown(t["title"]),
                  "focused": self._text(t["focused"]), "idle": self._text(t["idle"]),
@@ -179,12 +384,12 @@ class Backend(QObject):
         self._totals = TotalsModel(self._decorate, self)
         self._known = {"apps": {}, "titles": {}}
         try:
-            marks.prune(paths.data_dir())  # The recorder never writes the marks, so this is the only writer.
+            store.prune_marks(config.data_dir())  # The recorder never writes the marks, so this is the only writer.
         except OSError:
             pass
 
     def _today(self):
-        return schedule.logical_date(datetime.now(), config.load()["dayStart"])
+        return config.logical_date(datetime.now(), config.load()["dayStart"])
 
     @Property(QObject, constant=True)
     def timeline(self):
@@ -196,7 +401,7 @@ class Backend(QObject):
 
     @Property(str, constant=True)
     def dataPath(self):
-        return str(paths.data_dir())
+        return str(config.data_dir())
 
     @Property(str, constant=True)
     def privatePhrase(self):
@@ -212,12 +417,12 @@ class Backend(QObject):
             return
         today = self._today()
         used = {}
-        view = history.current_view(paths.data_dir())
-        for day in store.list_days(paths.data_dir()):
+        view = history.current_view(config.data_dir())
+        for day in store.list_days(config.data_dir()):
             if day > today - timedelta(days=COLOR_DAYS):
-                for row in states.credited(history.pieces(paths.data_dir(), day, view)):
+                for row in history.credited(history.pieces(config.data_dir(), day, view)):
                     used[row.app] = used.get(row.app, 0) + row.seconds
-        self._slots = appcolors.update(sorted(used, key=lambda app: (-used[app], app.casefold())))
+        self._slots = update_colors(sorted(used, key=lambda app: (-used[app], app.casefold())))
         self._slots_read = time.monotonic()
 
     @Slot(str, result=str)
@@ -229,13 +434,13 @@ class Backend(QObject):
     def _day_picture(self, rows, day):
         """One day as a strip: its stretches, the hours it spans and its marks."""
         day_start = config.load()["dayStart"]
-        begins = int(schedule.day_boundary(day, day_start).timestamp())
+        begins = int(config.day_boundary(day, day_start).timestamp())
         stretches = history.segments(rows, begins)
 
         twelve = self._twelve()
 
         def at_time(offset):
-            return clock.text(datetime.fromtimestamp(begins + offset), twelve)
+            return config.time_text(datetime.fromtimestamp(begins + offset), twelve)
 
         result = {"segments": [], "ticks": [], "from": 0, "to": 0, "begins": begins, "marks": [], "twelve": twelve}
         if not stretches:
@@ -250,24 +455,24 @@ class Backend(QObject):
             "ticks": [{"at": hour * 3600, "label": at_time(hour * 3600)} for hour in range(first, last + 1, step)],
             "segments": [{"at": s["at"], "seconds": s["seconds"], "app": s["app"], "input": s["input"],
                           "state": s["state"],
-                          "slot": -1 if s["state"] == states.AWAY else self._slots.get(s["app"], -1),
+                          "slot": -1 if s["state"] == history.AWAY else self._slots.get(s["app"], -1),
                           "text": f"{s['app']} · {at_time(s['at'])} to {at_time(s['at'] + s['seconds'])} · "
-                                  f"{history.format_duration(s['seconds'])}" + (" · Idle" if s["state"] == states.IDLE else "")}
+                                  f"{history.format_duration(s['seconds'])}" + (" · Idle" if s["state"] == history.IDLE else "")}
                          for s in stretches],
             "marks": self._picture_marks(begins, day, at_time),
         })
         return result
 
     def _twelve(self):
-        return clock.twelve(config.load()["timeFormat"])
+        return config.twelve_hours(config.load()["timeFormat"])
 
     def _picture_marks(self, begins, day, at_time):
         """The marks inside a day, with their place on its strip."""
         day_start = config.load()["dayStart"]
-        ends = int(schedule.day_boundary(day + timedelta(days=1), day_start).timestamp())
+        ends = int(config.day_boundary(day + timedelta(days=1), day_start).timestamp())
         names = {"here": "I was here", "away": "I was away"}
         result = []
-        for mark in marks.around(paths.data_dir(), begins, ends):
+        for mark in store.marks_around(config.data_dir(), begins, ends):
             start, end = max(mark.start, begins), min(mark.end, ends)
             result.append({"at": start - begins, "seconds": end - start, "kind": mark.kind,
                            "start": mark.start, "end": mark.end,
@@ -276,7 +481,7 @@ class Backend(QObject):
 
     def _chart(self, key, search):
         """Focused time per day, split by app, for periods longer than a day."""
-        days = history.daily_totals(paths.data_dir(), history.chart_days(paths.data_dir(), key, self._today()), search)
+        days = history.daily_totals(config.data_dir(), history.chart_days(config.data_dir(), key, self._today()), search)
         highest = max((d["total"] for d in days), default=0)
         columns = []
         for item in days:
@@ -313,7 +518,7 @@ class Backend(QObject):
         """Today's totals for the first page."""
         self._update_colors()
         day = self._today()
-        rows = history.load(paths.data_dir(), "today", day)
+        rows = history.load(config.data_dir(), "today", day)
         summary = history.summarize(rows)
         used = [a for a in summary["apps"] if a["focused"] and a["app"] != DESKTOP]
         longest = max((a["focused"] for a in used), default=0) or 1
@@ -332,59 +537,59 @@ class Backend(QObject):
     @Slot(result="QVariantMap")
     def status(self):
         try:
-            if client.running():
-                status = json.loads(client.call("Status"))
+            if integration.running():
+                status = json.loads(integration.call("Status"))
                 if status["current"]:
                     since = status["current"]["since"]
-                    status["current"]["sinceText"] = clock.text(datetime.fromtimestamp(since), self._twelve())
+                    status["current"]["sinceText"] = config.time_text(datetime.fromtimestamp(since), self._twelve())
                     status["current"]["duration"] = history.format_duration(time.time() - since)
                 return status
-        except client.Unavailable:
+        except integration.Unavailable:
             pass
         return {"state": "stopped", "paused": config.load_paused(), "current": None, "problem": ""}
 
     @Slot(result="QVariantMap")
     def now(self):
         try:
-            if client.running():
-                windows = json.loads(client.call("Now"))
+            if integration.running():
+                windows = json.loads(integration.call("Now"))
                 for window in [windows.get("focused"), *windows.get("others", [])]:
                     if window:
-                        window["shownTitle"] = titles.without_app(window["title"], window["app"])
+                        window["shownTitle"] = without_app(window["title"], window["app"])
                 return windows
-        except client.Unavailable:
+        except integration.Unavailable:
             pass
         return {"focused": None, "others": []}
 
     @Slot(bool)
     def setPaused(self, paused):
         try:
-            if client.running():
-                client.call("SetPaused", paused)
+            if integration.running():
+                integration.call("SetPaused", paused)
                 return
-        except client.Unavailable:
+        except integration.Unavailable:
             pass
         config.save_paused(paused)
 
     @Slot()
     def startRecorder(self):
-        client.start_recorder()
+        integration.start_recorder()
 
     # History
 
     @Slot("QVariant", result="QVariantList")
     def periods(self, expanded):
-        return history.periods(paths.data_dir(), self._today(), set(_plain(expanded) or []))
+        return history.periods(config.data_dir(), self._today(), set(_plain(expanded) or []))
 
     @Slot(str, str, result="QVariantMap")
     def loadHistory(self, key, search):
         self._update_colors()
         today = self._today()
-        rows = history.load(paths.data_dir(), key, today, search)
+        rows = history.load(config.data_dir(), key, today, search)
         summary = history.summarize(rows)
         self._timeline.set_rows(rows, config.load()["dayStart"], self._twelve())
         self._totals.set_apps(summary["apps"])
-        days = history.period_days(paths.data_dir(), key, today)
+        days = history.period_days(config.data_dir(), key, today)
         single = key in ("today", "yesterday") or key.startswith("day:")
         result = {"count": len(rows), "total": history.format_duration(summary["total"]),
                   "idle": history.format_duration(summary["idle"]), "totalSeconds": summary["total"],
@@ -424,25 +629,25 @@ class Backend(QObject):
         try:
             if not path:
                 raise OSError("Choose a local file.")
-            if Path(path).resolve().parent == paths.data_dir().resolve():
+            if Path(path).resolve().parent == config.data_dir().resolve():
                 raise OSError("Choose a folder other than the data location.")
-            count = history.export(history.load(paths.data_dir(), key, self._today(), search), path)
+            count = history.export(history.load(config.data_dir(), key, self._today(), search), path)
         except OSError as error:
             return {"ok": False, "message": f"Export failed. {error}"}
         return {"ok": True, "message": f"Exported {count} rows to {path}"}
 
     @Slot(str, result="QVariantMap")
     def deletePeriod(self, key):
-        days = [d.isoformat() for d in history.period_days(paths.data_dir(), key, self._today())]
+        days = [d.isoformat() for d in history.period_days(config.data_dir(), key, self._today())]
         try:
-            if client.running():
-                removed = client.call("DeleteDays", json.dumps(days), timeout=30000)
+            if integration.running():
+                removed = integration.call("DeleteDays", json.dumps(days), timeout=30000)
             else:
-                removed = store.delete_days(paths.data_dir(),
-                                            [d for d in store.list_days(paths.data_dir()) if d.isoformat() in days])
-        except (client.Unavailable, OSError) as error:
+                removed = store.delete_days(config.data_dir(),
+                                            [d for d in store.list_days(config.data_dir()) if d.isoformat() in days])
+        except (integration.Unavailable, OSError) as error:
             return {"ok": False, "message": f"Delete failed. {error}"}
-        marks.prune(paths.data_dir())
+        store.prune_marks(config.data_dir())
         return {"ok": True, "message": f"Deleted records for {removed} {'day' if removed == 1 else 'days'}"}
 
     # Marks
@@ -450,9 +655,9 @@ class Backend(QObject):
     def _marks_changed(self):
         """Tells the recorder, so that the widget and reminders use the new marks."""
         try:
-            if client.running():
-                client.call("Reload")
-        except client.Unavailable:
+            if integration.running():
+                integration.call("Reload")
+        except integration.Unavailable:
             pass
 
     @Slot(int, int, str, result="QVariantMap")
@@ -461,7 +666,7 @@ class Backend(QObject):
         start -= start % 60
         end += -end % 60
         try:
-            marks.add(paths.data_dir(), start, end, kind)
+            store.add_mark(config.data_dir(), start, end, kind)
         except (ValueError, OSError) as error:
             return {"ok": False, "message": f"The mark was not saved. {error}"}
         self._marks_changed()
@@ -470,14 +675,14 @@ class Backend(QObject):
     @Slot(int, int, result=bool)
     def hasMarks(self, start, end):
         """Whether a time range touches a mark."""
-        return bool(marks.around(paths.data_dir(), start, end))
+        return bool(store.marks_around(config.data_dir(), start, end))
 
     @Slot(int, int, result="QVariantMap")
     def removeMarks(self, start, end):
         """Removes every mark that touches a time range."""
         try:
-            found = [marks.remove(paths.data_dir(), m.start, m.end, m.kind)
-                     for m in marks.around(paths.data_dir(), start, end)]
+            found = [store.remove_mark(config.data_dir(), m.start, m.end, m.kind)
+                     for m in store.marks_around(config.data_dir(), start, end)]
         except OSError as error:
             return {"ok": False, "message": f"The mark was not removed. {error}"}
         self._marks_changed()
@@ -487,28 +692,28 @@ class Backend(QObject):
 
     @Slot(str, result=bool)
     def twelveHours(self, setting):
-        return clock.twelve(setting)
+        return config.twelve_hours(setting)
 
     @Slot(int, result="QVariantMap")
     def timeField(self, stamp):
         """The text and period of a time field for a moment, and the date it falls on."""
         moment = datetime.fromtimestamp(stamp)
-        text, period = clock.parts(f"{moment.hour:02d}:{moment.minute:02d}", self._twelve())
+        text, period = config.time_parts(f"{moment.hour:02d}:{moment.minute:02d}", self._twelve())
         return {"text": text, "period": period, "date": moment.date().isoformat(), "day": history.day_label(moment.date())}
 
     @Slot(str, bool, result="QVariantMap")
     def timeParts(self, value, twelve):
-        text, period = clock.parts(value, twelve)
+        text, period = config.time_parts(value, twelve)
         return {"text": text, "period": period}
 
     @Slot(str, str, result=str)
     def parseTime(self, text, period):
-        return clock.parse(text, period) or ""
+        return config.parse_time(text, period) or ""
 
     @Slot(float, str, str, str, result=float)
     def momentNear(self, anchor, date, text, period):
         """The moment a typed time means on a date, or -1. `anchor` is a moment on that date."""
-        value = clock.parse(text, period)
+        value = config.parse_time(text, period)
         day = history.parse_date(date) if date else datetime.fromtimestamp(anchor).date()
         if value is None or day is None:
             return -1
@@ -519,13 +724,13 @@ class Backend(QObject):
     def deleteEntry(self, stamp, app, title):
         start = int(stamp)
         try:
-            if client.running():
-                found = client.call("DeleteEntry", json.dumps({"start": start, "app": app, "title": title}),
+            if integration.running():
+                found = integration.call("DeleteEntry", json.dumps({"start": start, "app": app, "title": title}),
                                     timeout=30000)
             else:
-                day = store.find_row(paths.data_dir(), start, app, title)
-                found = day is not None and store.delete_row(paths.data_dir(), day, start, app, title)
-        except (client.Unavailable, OSError) as error:
+                day = store.find_row(config.data_dir(), start, app, title)
+                found = day is not None and store.delete_row(config.data_dir(), day, start, app, title)
+        except (integration.Unavailable, OSError) as error:
             return {"ok": False, "message": f"Delete failed. {error}"}
         return {"ok": bool(found), "message": "Entry deleted" if found else "The entry no longer exists"}
 
@@ -535,17 +740,17 @@ class Backend(QObject):
     def loadSuggestions(self):
         now = self.now()
         open_windows = [(w["app"], w["title"]) for w in [now.get("focused"), *now.get("others", [])] if w]
-        self._known = suggestions.build(paths.data_dir(), self._today(), open_windows)
+        self._known = history.known_choices(config.data_dir(), self._today(), open_windows)
 
     @Slot(str, result="QVariantList")
     def suggest(self, query):
-        return suggestions.suggest(self._known, query)
+        return history.suggest(self._known, query)
 
     def _exclusion_state(self, phrases):
         try:
-            if client.running():
-                return json.loads(client.call("ExclusionState", json.dumps(phrases)))
-        except client.Unavailable:
+            if integration.running():
+                return json.loads(integration.call("ExclusionState", json.dumps(phrases)))
+        except integration.Unavailable:
             pass
         saved = config.load_state().get("matched")
         saved = saved if isinstance(saved, dict) else {}
@@ -557,7 +762,7 @@ class Backend(QObject):
         if not phrase:
             return ""
         open_now = self._exclusion_state([phrase]).get(phrase, {}).get("open", False)
-        return suggestions.describe_match(self._known, phrase, open_now)
+        return history.describe_match(self._known, phrase, open_now)
 
     @Slot("QVariant", result="QVariantList")
     def exclusionState(self, phrases):
@@ -574,7 +779,7 @@ class Backend(QObject):
                 return {"open": False, "label": "Not matched yet"}
             moment = datetime.fromtimestamp(last)
             day = "" if moment.date() == datetime.now().date() else f"{moment.day} {moment:%b} "
-            return {"open": False, "label": f"Last matched {day}{clock.text(moment, self._twelve())}"}
+            return {"open": False, "label": f"Last matched {day}{config.time_text(moment, self._twelve())}"}
 
         return [entry(p) for p in phrases]
 
@@ -602,11 +807,11 @@ class Backend(QObject):
     def saveSettings(self, values):
         values = _plain(values)
         try:
-            if client.running():
-                client.call("SetSettings", json.dumps(values))
+            if integration.running():
+                integration.call("SetSettings", json.dumps(values))
             else:
                 config.save(values)
-        except (client.Unavailable, OSError) as error:
+        except (integration.Unavailable, OSError) as error:
             return {"ok": False, "message": f"Settings were not saved. {error}"}
         return {"ok": True, "message": ""}
 
@@ -635,8 +840,8 @@ class Backend(QObject):
 
     @Slot()
     def openDataFolder(self):
-        paths.ensure_private(paths.data_dir())
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(paths.data_dir())))
+        config.ensure_private(config.data_dir())
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(config.data_dir())))
 
 
 @ClassInfo(**{"D-Bus Interface": APP_SERVICE})
@@ -668,13 +873,13 @@ def _activate_running_instance():
 
 def _restart_outdated_recorder():
     try:
-        if client.running() and json.loads(client.call("Status")).get("version") != VERSION:
-            client.call("Quit")
+        if integration.running() and json.loads(integration.call("Status")).get("version") != VERSION:
+            integration.call("Quit")
             for _ in range(50):
-                if not client.running():
+                if not integration.running():
                     break
                 time.sleep(0.1)
-    except (client.Unavailable, ValueError):
+    except (integration.Unavailable, ValueError):
         pass
 
 
@@ -712,7 +917,7 @@ def run():
     except OSError as error:
         print(error, file=sys.stderr)
     _restart_outdated_recorder()
-    client.start_recorder()
+    integration.start_recorder()
     engine, backend = create(application)
     if not engine.rootObjects():
         return 1

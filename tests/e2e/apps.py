@@ -11,8 +11,8 @@ import time
 from PySide6.QtCore import ClassInfo, QObject, Slot
 from PySide6.QtDBus import QDBusConnection, QDBusMessage
 
-from lib import (BASE, OUT, Pointer, activate, check, clear_rows, client, close_window, config, describe,
-                 finish, install_appimage, paths, pump, recorder_pid, rows, start_recorder, status, stop_recorder, today,
+from lib import (BASE, OUT, Pointer, activate, check, clear_rows, integration, close_window, config, describe,
+                 finish, install_appimage, pump, recorder_pid, rows, start_recorder, status, stop_recorder, today,
                  wait_for, window_with, windows)
 
 
@@ -49,7 +49,7 @@ def prepare_for_sleep(sleeping):
 
 
 def text():
-    return (paths.data_dir() / f"{today().isoformat()}.csv").read_text()
+    return (config.data_dir() / f"{today().isoformat()}.csv").read_text()
 
 
 install_appimage()
@@ -158,7 +158,7 @@ pump(5)
 got = rows()
 check("6 a Firefox private window saves the app name only",
       got[-1].app == "Firefox" and got[-1].title == "" and "Zebra" not in text(), describe(got[-2:]))
-check("6 the private title is absent from the live view", "Zebra" not in client.call("Now"))
+check("6 the private title is absent from the live view", "Zebra" not in integration.call("Now"))
 (OUT / "private-window-title.txt").write_text(private["title"] if private else "")
 browser.kill()
 other.kill()

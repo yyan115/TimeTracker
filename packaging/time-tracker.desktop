@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Time Tracker
-Comment=Record of the windows you use
-Exec=AppRun
-Icon=time-tracker
-Categories=Utility;
-Terminal=false
-StartupWMClass=time-tracker

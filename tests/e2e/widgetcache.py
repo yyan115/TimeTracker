@@ -9,7 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from lib import OUT, check, finish, pump, screenshot, wait_for
+from lib import (OUT, check, finish, pump, screenshot, wait_for)
 from timetracker import integration
 
 new = Path(os.environ["AL_NEW"])

@@ -738,4 +738,87 @@ Item {
         }
         onAccepted: page.logic.deleteEntry()
     }
+
+    // Marks time without mouse or keyboard input.
+    component IdleBadge: Rectangle {
+        property string text: "Idle"
+
+        implicitWidth: label.implicitWidth + Math.round(Theme.unit * 0.7)
+        implicitHeight: label.implicitHeight
+        radius: height / 2
+        color: Theme.warnSoft
+
+        KText {
+            id: label
+            anchors.centerIn: parent
+            text: parent.text
+            color: Theme.warn
+            font.pointSize: Theme.size * 0.9
+        }
+    }
+
+    // One choice out of a few, shown side by side.
+    component KSegmented: Rectangle {
+        id: segmented
+
+        // Each is {name: objectName, text: label}.
+        property var options: []
+        property int current: 0
+        signal chosen(int index)
+
+        implicitWidth: row.implicitWidth + 6
+        implicitHeight: Theme.control
+        radius: Theme.smallRadius + 2
+        color: Theme.raised
+        border.color: Theme.border
+
+        Row {
+            id: row
+            anchors.centerIn: parent
+            spacing: 2
+            Repeater {
+                model: segmented.options
+                delegate: T.Button {
+                    id: option
+                    required property var modelData
+                    required property int index
+                    readonly property bool selected: segmented.current === index
+                    objectName: modelData.name
+                    implicitWidth: label.implicitWidth + Math.round(Theme.unit * 1.4)
+                    implicitHeight: segmented.height - 6
+                    hoverEnabled: true
+                    Accessible.name: modelData.text
+                    onClicked: segmented.chosen(index)
+                    contentItem: Text {
+                        id: label
+                        text: option.modelData.text
+                        color: option.selected ? Theme.text : Theme.muted
+                        font.pointSize: Theme.size
+                        font.bold: option.selected
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                    background: Rectangle {
+                        radius: Theme.smallRadius
+                        color: option.selected ? Theme.surface : option.hovered ? Theme.hover : "transparent"
+                        border.width: option.visualFocus ? 2 : 1
+                        border.color: option.visualFocus ? Theme.accent : option.selected ? Theme.strongBorder : "transparent"
+                    }
+                }
+            }
+        }
+    }
+
+    component KMenuSeparator: T.MenuSeparator {
+        implicitWidth: 100
+        implicitHeight: 9
+        contentItem: Item {
+            Rectangle {
+                anchors.centerIn: parent
+                width: parent.width
+                height: 1
+                color: Theme.border
+            }
+        }
+    }
 }

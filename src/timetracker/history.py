@@ -1,8 +1,129 @@
-"""History periods, totals, search and export. Read-only."""
+"""Reading the records: active, idle and away time, periods, totals, search and export.
+
+Every record says whether there was mouse or keyboard input. Records without input
+that follow each other form a run, counted from the last input. A run that lasts at
+least the away limit is Away: no app is credited for it. A shorter run is Idle: it
+counts for its app and is shown faded. A mark, which the user sets for a time range,
+overrides both. The state is worked out when time is shown, and the files stay as they are.
+"""
+from dataclasses import dataclass
 from datetime import date, timedelta
 import os
 
-from . import config, marks, states, store
+from . import config, store
+
+# Active, idle and away
+
+ACTIVE, IDLE, AWAY = "active", "idle", "away"
+DEFAULT_AWAY_SECONDS = 3600
+# Records that start no further than this after the previous one ended follow each other.
+JOIN_SECONDS = 2
+
+
+@dataclass(frozen=True)
+class Piece(store.Row):
+    """A record, or the part of one that lies in a single state."""
+
+    state: str = ACTIVE
+    # The start of the record in the day file, which identifies it when deleted.
+    origin: int = 0
+
+
+def _follows(previous, row):
+    return -JOIN_SECONDS <= row.start - previous.end <= JOIN_SECONDS
+
+
+def _leading(neighbours, first):
+    """The records after a day that continue its first record without input."""
+    kept = []
+    for row in neighbours:
+        if row.seconds <= 0:
+            continue
+        if row.input or not _follows(kept[-1] if kept else first, row):
+            break
+        kept.append(row)
+    return kept
+
+
+def _trailing(neighbours, first):
+    """The records before a day that lead up to its first record without input."""
+    kept = []
+    following = first
+    for row in reversed(neighbours):
+        if row.seconds <= 0:
+            continue
+        if row.input or not _follows(row, following):
+            break
+        kept.append(row)
+        following = row
+    kept.reverse()
+    return kept
+
+
+def _with_marks(row, state, marks):
+    relevant = [m for m in marks if m.end > row.start and m.start < row.end]
+    fields = (row.app, row.title, row.also, row.input)
+    if not relevant:
+        return [Piece(row.start, row.end, *fields, state, row.start)]
+    cuts = {row.start, row.end}
+    for mark in relevant:
+        cuts.update(t for t in (mark.start, mark.end) if row.start < t < row.end)
+    points = sorted(cuts)
+    pieces = []
+    for start, end in zip(points, points[1:]):
+        chosen = state
+        for mark in relevant:  # A later mark wins.
+            if mark.start <= start and end <= mark.end:
+                chosen = ACTIVE if mark.kind == "here" else AWAY
+        pieces.append(Piece(start, end, *fields, chosen, row.start))
+    return pieces
+
+
+def classify(rows, away_seconds, marks=(), before=(), after=()):
+    """The records as pieces with a state.
+
+    `before` and `after` are the records of the neighbouring days. They only
+    lengthen a run that crosses the start or the end of the day.
+    """
+    rows = [row for row in rows if row.seconds > 0]
+    if not rows:
+        return []
+    ahead = _trailing(before, rows[0]) if before else []
+    behind = _leading(after, rows[-1]) if after else []
+    sequence = [*ahead, *rows, *behind]
+    states = [ACTIVE] * len(sequence)
+    index = 0
+    while index < len(sequence):
+        if sequence[index].input:
+            index += 1
+            continue
+        last = index
+        while (last + 1 < len(sequence) and not sequence[last + 1].input
+               and _follows(sequence[last], sequence[last + 1])):
+            last += 1
+        length = sequence[last].end - sequence[index].start
+        state = AWAY if away_seconds and length >= away_seconds else IDLE
+        for member in range(index, last + 1):
+            states[member] = state
+        index = last + 1
+    pieces = []
+    for position, row in enumerate(rows, start=len(ahead)):
+        pieces.extend(_with_marks(row, states[position], marks))
+    return pieces
+
+
+def day_pieces(root, day, read, away_seconds, marks=()):
+    """The pieces of one day. `read(root, day)` gives the records of a day."""
+    return classify(read(root, day), away_seconds, marks,
+                    before=read(root, day - timedelta(days=1)), after=read(root, day + timedelta(days=1)))
+
+
+def credited(pieces):
+    """The pieces that count for an app."""
+    return [piece for piece in pieces if piece.state != AWAY]
+
+
+# Periods, totals and export
 
 # Shown in place of the app for time without anyone at the computer.
 AWAY_LABEL = "Away"
@@ -120,20 +241,20 @@ def matches(row, needle):
 class View:
     """What decides the state of a record: the away limit and the marks."""
 
-    def __init__(self, away_seconds=states.DEFAULT_AWAY_SECONDS, marks=()):
+    def __init__(self, away_seconds=DEFAULT_AWAY_SECONDS, marks=()):
         self.away_seconds = away_seconds
         self.marks = list(marks)
 
 
 def current_view(root):
     """The view with the saved away limit and the marks on disk."""
-    return View(config.load()["awaySeconds"], marks.load(root))
+    return View(config.load()["awaySeconds"], store.load_marks(root))
 
 
 def pieces(root, day, view=None):
     """The records of a day as pieces with a state, oldest first."""
     view = view or current_view(root)
-    return states.day_pieces(root, day, read_day, view.away_seconds, view.marks)
+    return day_pieces(root, day, read_day, view.away_seconds, view.marks)
 
 
 def load(root, key, today, search="", view=None):
@@ -148,7 +269,7 @@ def load(root, key, today, search="", view=None):
 
 def state_of(row):
     """The state of a piece. A plain record has input or is idle."""
-    return getattr(row, "state", None) or (states.ACTIVE if row.input else states.IDLE)
+    return getattr(row, "state", None) or (ACTIVE if row.input else IDLE)
 
 
 def summarize(rows):
@@ -162,7 +283,7 @@ def summarize(rows):
 
     for row in rows:
         state = state_of(row)
-        if state == states.AWAY:
+        if state == AWAY:
             away += row.seconds
             continue
         item = apps.setdefault(row.app, {"app": row.app, "focused": 0, "idle": 0, "titles": {}})
@@ -170,7 +291,7 @@ def summarize(rows):
         item["focused"] += row.seconds
         title["focused"] += row.seconds
         total += row.seconds
-        if state == states.IDLE:
+        if state == IDLE:
             item["idle"] += row.seconds
             title["idle"] += row.seconds
             idle += row.seconds
@@ -191,14 +312,14 @@ def segments(rows, day_begins):
     for row in rows:
         at = row.start - day_begins
         state = state_of(row)
-        app = AWAY_LABEL if state == states.AWAY else row.app
+        app = AWAY_LABEL if state == AWAY else row.app
         previous = result[-1] if result else None
         if (previous and previous["app"] == app and previous["state"] == state
                 and 0 <= at - previous["at"] - previous["seconds"] <= 1):
             previous["seconds"] = at + row.seconds - previous["at"]
         elif row.seconds > 0:
             result.append({"at": at, "seconds": row.seconds, "app": app, "state": state,
-                           "input": state == states.ACTIVE})
+                           "input": state == ACTIVE})
     return result
 
 
@@ -240,9 +361,9 @@ def daily_totals(root, days, search="", view=None):
             if needle and not matches(piece, needle):
                 continue
             state = state_of(piece)
-            if state == states.AWAY:
+            if state == AWAY:
                 away += piece.seconds
-            elif state == states.IDLE:
+            elif state == IDLE:
                 idle_apps[piece.app] = idle_apps.get(piece.app, 0) + piece.seconds
             else:
                 apps[piece.app] = apps.get(piece.app, 0) + piece.seconds
@@ -279,3 +400,66 @@ def expired_days(root, today, keep_days):
         return []
     oldest_kept = today - timedelta(days=keep_days - 1)
     return [d for d in store.list_days(root) if d < oldest_kept]
+
+
+# Apps and titles offered for exclusions and reminders
+
+CHOICE_DAYS = 30
+MAX_APPS = 8
+MAX_TITLES = 30
+
+
+def known_choices(root, today, open_windows=()):
+    """Known apps and titles, from recent records and the windows open now.
+
+    `open_windows` holds (app, title) pairs.
+    """
+    apps = {}
+    titles = {}
+    oldest = today - timedelta(days=CHOICE_DAYS - 1)
+
+    def add(app, title, seconds, seen):
+        apps[app] = apps.get(app, 0) + seconds
+        if title:
+            total, last = titles.get(title, (0, 0))
+            titles[title] = (total + seconds, max(last, seen))
+
+    latest = 0
+    for day in store.list_days(root):
+        if day < oldest:
+            continue
+        for row in read_day(root, day):
+            add(row.app, row.title, row.seconds, row.end)
+            latest = max(latest, row.end)
+    for app, title in open_windows:
+        add(app, title, 0, latest + 1)
+    return {"apps": apps, "titles": titles}
+
+
+def suggest(known, query):
+    """Apps by time used, then titles by how recently they were seen."""
+    needle = query.strip().casefold()
+    apps = sorted((a for a in known["apps"] if needle in a.casefold()),
+                  key=lambda a: (-known["apps"][a], a.casefold()))
+    titles = sorted((t for t in known["titles"] if needle in t.casefold()),
+                    key=lambda t: (-known["titles"][t][1], t.casefold()))
+    return ([{"text": a, "kind": "App"} for a in apps[:MAX_APPS]]
+            + [{"text": t, "kind": "Title"} for t in titles[:MAX_TITLES]])
+
+
+def describe_match(known, phrase, open_now=False):
+    """What a phrase would match, shown before it is added."""
+    needle = phrase.strip().casefold()
+    if not needle:
+        return ""
+    apps = sorted((a for a in known["apps"] if needle in a.casefold()), key=str.casefold)
+    count = sum(needle in title.casefold() for title in known["titles"])
+    parts = []
+    if apps:
+        named = ", ".join(apps[:3]) + (f" and {len(apps) - 3} more" if len(apps) > 3 else "")
+        parts.append(f"{'app' if len(apps) == 1 else 'apps'} {named}")
+    if count:
+        parts.append(f"{count} {'title' if count == 1 else 'titles'}")
+    text = "Matches " + " and ".join(parts) if parts else "No match"
+    text += f" in the last {CHOICE_DAYS} days"
+    return text + (" · In use now" if open_now else "")

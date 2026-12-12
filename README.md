@@ -63,7 +63,7 @@ Records are one CSV file per day in `~/.local/share/time-tracker/`.
 ./build.sh
 ```
 
-The AppImage is written to `build/time-tracker.appimage`. The first build downloads the AppImage tools and checks them against fixed checksums. `./tests/run-all.sh` builds and runs every test.
+The AppImage is written to `build/time-tracker.appimage`. The first build downloads the AppImage tools and checks them against fixed checksums. The unit tests run with `python3 -m unittest discover -s tests`.
 
 ## Contributing
 

@@ -17,9 +17,9 @@ config_home.mkdir(parents=True, exist_ok=True)
 shutil.copy("/usr/share/color-schemes/BreezeLight.colors", config_home / "kdeglobals")
 qt_application = QApplication(sys.argv[:1])
 
-from lib import (APPIMAGE, OUT, TestWindow, activate, check, finish, install_appimage, paths, pump,  # noqa: E402
+from lib import (APPIMAGE, OUT, TestWindow, activate, check, finish, install_appimage, config, pump,  # noqa: E402
                  set_settings, start_recorder, stop_recorder, today)
-from timetracker import app as gui, marks, store  # noqa: E402
+from timetracker import app as gui, store  # noqa: E402
 import design  # noqa: E402
 import sample  # noqa: E402
 import uikit  # noqa: E402
@@ -36,9 +36,9 @@ sample.write(base, sample.today_rows(base, time.time(), hours=9))
 
 # A day with a break at lunch that counts as away, and a call inside it that the day is marked present for.
 showcase = next(day for day in (base - timedelta(days=back) for back in range(1, 12))
-                if day.toordinal() % 3 != 0 and day.weekday() < 5 and store.day_path(paths.data_dir(), day).exists())
-lunch = next(r for r in store.read_day(paths.data_dir(), showcase) if not r.input and r.seconds >= 3600)
-marks.add(paths.data_dir(), lunch.start + 20 * 60, lunch.start + 50 * 60, "here")
+                if day.toordinal() % 3 != 0 and day.weekday() < 5 and store.day_path(config.data_dir(), day).exists())
+lunch = next(r for r in store.read_day(config.data_dir(), showcase) if not r.input and r.seconds >= 3600)
+store.add_mark(config.data_dir(), lunch.start + 20 * 60, lunch.start + 50 * 60, "here")
 
 set_settings(reminders=[{"match": "Space Quest", "minutes": 45}, {"match": "YouTube", "minutes": 30}],
              excluded=["Private Browsing", "Steam", "diary"])

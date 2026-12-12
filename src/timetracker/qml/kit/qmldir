@@ -3,7 +3,6 @@ singleton Theme 1.0 Theme.qml
 AppIcon 1.0 AppIcon.qml
 ColumnChart 1.0 ColumnChart.qml
 DayStrip 1.0 DayStrip.qml
-IdleBadge 1.0 IdleBadge.qml
 KButton 1.0 KButton.qml
 KCard 1.0 KCard.qml
 KDialog 1.0 KDialog.qml
@@ -11,16 +10,10 @@ KField 1.0 KField.qml
 KIcon 1.0 KIcon.qml
 KMenuItem 1.0 KMenuItem.qml
 KMenu 1.0 KMenu.qml
-KMenuSeparator 1.0 KMenuSeparator.qml
 KScrollBar 1.0 KScrollBar.qml
-KSegmented 1.0 KSegmented.qml
 KSelect 1.0 KSelect.qml
-KStepper 1.0 KStepper.qml
-KSwitch 1.0 KSwitch.qml
 KText 1.0 KText.qml
 KToolTip 1.0 KToolTip.qml
 Legend 1.0 Legend.qml
-StateDot 1.0 StateDot.qml
 SuggestField 1.0 SuggestField.qml
-Swatch 1.0 Swatch.qml
 TimeField 1.0 TimeField.qml

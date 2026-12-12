@@ -2,7 +2,7 @@
 from PySide6.QtCore import QPointF, Qt
 from PySide6.QtTest import QTest
 
-from lib import pump
+from lib import (pump)
 
 window = None
 

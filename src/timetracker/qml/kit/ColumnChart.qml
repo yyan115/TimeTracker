@@ -175,7 +175,7 @@ Item {
                 delegate: Row {
                     required property var modelData
                     spacing: 6
-                    Swatch {
+                    Legend.Swatch {
                         anchors.verticalCenter: parent.verticalCenter
                         slot: modelData.slot
                     }

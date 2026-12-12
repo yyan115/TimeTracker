@@ -584,4 +584,176 @@ Item {
             autoDeleteDialog.open();
         }
     }
+
+    // A heading above a card of settings.
+    component Section: ColumnLayout {
+        id: section
+
+        default property alias items: card.content
+        property string title: ""
+        property string key: ""
+
+        objectName: "section_" + key
+        Layout.fillWidth: true
+        spacing: Theme.gap
+
+        KText {
+            text: section.title
+            font.bold: true
+            font.pointSize: Theme.size * 1.15
+        }
+        KCard {
+            id: card
+            Layout.fillWidth: true
+            spacing: Theme.gap
+        }
+    }
+
+    // A setting's name and note on the left, its controls on the right.
+    component SettingRow: GridLayout {
+        id: row
+
+        default property alias controls: right.data
+        property string title: ""
+        property string note: ""
+
+        Layout.fillWidth: true
+        Layout.minimumHeight: Math.round(Theme.unit * 2.4)
+        columns: 2
+        columnSpacing: Theme.pad
+        rowSpacing: Theme.gap
+
+        ColumnLayout {
+            Layout.fillWidth: true
+            spacing: 0
+            KText {
+                objectName: "settingName"
+                Layout.fillWidth: true
+                text: row.title
+                wrapMode: Text.Wrap
+            }
+            KText {
+                Layout.fillWidth: true
+                visible: text !== ""
+                text: row.note
+                color: Theme.muted
+                font.pointSize: Theme.size * 0.9
+                wrapMode: Text.Wrap
+            }
+        }
+        RowLayout {
+            id: right
+            Layout.alignment: Qt.AlignRight
+            spacing: Theme.gap
+        }
+    }
+
+    component Divider: Rectangle {
+        Layout.fillWidth: true
+        implicitHeight: 1
+        color: Theme.border
+    }
+
+    component KSwitch: T.Switch {
+        id: control
+
+        implicitWidth: indicator.width + (text !== "" ? spacing + label.implicitWidth : 0)
+        implicitHeight: Theme.control
+        spacing: Math.round(Theme.unit * 0.6)
+        font.pointSize: Theme.size
+        opacity: enabled ? 1 : 0.45
+
+        indicator: Rectangle {
+            implicitWidth: Math.round(Theme.unit * 2.2)
+            implicitHeight: Math.round(Theme.unit * 1.2)
+            y: Math.round((control.height - height) / 2)
+            radius: height / 2
+            color: control.checked ? Theme.accent : Theme.raised
+            border.width: control.visualFocus ? 2 : 1
+            border.color: control.visualFocus ? Theme.text : control.checked ? Theme.accent : Theme.muted
+
+            Rectangle {
+                width: parent.height - 6
+                height: width
+                radius: width / 2
+                y: 3
+                x: control.checked ? parent.width - width - 3 : 3
+                color: control.checked ? Theme.accentText : Theme.muted
+                Behavior on x { NumberAnimation { duration: 90 } }
+            }
+        }
+        contentItem: Text {
+            id: label
+            visible: control.text !== ""
+            leftPadding: control.indicator.width + control.spacing
+            verticalAlignment: Text.AlignVCenter
+            text: control.text
+            color: Theme.text
+            font: control.font
+        }
+    }
+
+    component KStepper: T.SpinBox {
+        id: control
+
+        implicitWidth: Theme.unit * 6
+        implicitHeight: Theme.control
+        leftPadding: down.indicator.width
+        rightPadding: up.indicator.width
+        font.pointSize: Theme.size
+        validator: IntValidator {
+            bottom: control.from
+            top: control.to
+        }
+
+        contentItem: TextInput {
+            text: control.displayText
+            color: Theme.text
+            selectionColor: Theme.accent
+            selectedTextColor: Theme.accentText
+            font: control.font
+            horizontalAlignment: Text.AlignHCenter
+            verticalAlignment: Text.AlignVCenter
+            readOnly: !control.editable
+            validator: control.validator
+            inputMethodHints: Qt.ImhDigitsOnly
+            selectByMouse: true
+        }
+        down.indicator: Rectangle {
+            x: 1
+            y: 1
+            width: Math.round(Theme.unit * 1.4)
+            height: control.height - 2
+            radius: Theme.smallRadius
+            color: control.down.pressed ? Theme.border : control.down.hovered ? Theme.raised : "transparent"
+            KIcon {
+                anchors.centerIn: parent
+                width: Math.round(Theme.unit * 0.8)
+                height: width
+                name: "list-remove"
+                color: Theme.muted
+            }
+        }
+        up.indicator: Rectangle {
+            x: control.width - width - 1
+            y: 1
+            width: Math.round(Theme.unit * 1.4)
+            height: control.height - 2
+            radius: Theme.smallRadius
+            color: control.up.pressed ? Theme.border : control.up.hovered ? Theme.raised : "transparent"
+            KIcon {
+                anchors.centerIn: parent
+                width: Math.round(Theme.unit * 0.8)
+                height: width
+                name: "list-add"
+                color: Theme.muted
+            }
+        }
+        background: Rectangle {
+            radius: Theme.smallRadius
+            color: Theme.surface
+            border.width: control.activeFocus ? 2 : 1
+            border.color: control.activeFocus ? Theme.accent : Theme.strongBorder
+        }
+    }
 }

@@ -3,9 +3,9 @@ from PySide6.QtCore import QCoreApplication, QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 
-from timetracker import config, marks
-from timetracker.titles import without_app
-from lib import OUT, paths, pump
+from timetracker import config, store
+from timetracker.engine import without_app
+from lib import OUT, pump
 import uikit
 from uikit import anywhere, click, find, label, press, scroll_into_view, scroll_to_end
 
@@ -258,7 +258,7 @@ def away_checks(check, backend, day):
     40 minutes without input (idle) and 10 minutes with input. It starts at 09:00.
     """
     window = uikit.window
-    root = paths.data_dir()
+    root = config.data_dir()
     normal = "Total 1h 40m · Idle 40m 00s · Away 2h 00m"
     open_page("history")
     month = f"month:{day:%Y-%m}"
@@ -293,12 +293,12 @@ def away_checks(check, backend, day):
     check("a an unmarked block offers no removal", find("removeMarkMenuItem") is None)
     click("hereMenuItem")
     pump(0.8)
-    saved = marks.load(root)
+    saved = store.load_marks(root)
     check("a I was here marks the whole block",
           len(saved) == 1 and saved[0].kind == "here" and saved[0].end - saved[0].start == 7200
           and _totals_line() == "Total 3h 40m · Idle 40m 00s", f"{saved} {_totals_line()}")
     check("a the mark file is readable only by the user",
-          oct(paths.data_dir().joinpath("marks.csv").stat().st_mode & 0o777) == "0o600")
+          oct(config.data_dir().joinpath("marks.csv").stat().st_mode & 0o777) == "0o600")
     check("a marking moves nothing on the page",
           find("dayStrip").height() == height and _top("timelineList") == lists,
           f"{find('dayStrip').height()} {_top('timelineList')} against {height} {lists}")
@@ -306,7 +306,7 @@ def away_checks(check, backend, day):
     check("a a right click on a mark offers to remove it", find("removeMarkMenuItem") is not None)
     click("removeMarkMenuItem")
     pump(0.8)
-    check("a removing the mark restores the totals", not marks.load(root) and _totals_line() == normal, _totals_line())
+    check("a removing the mark restores the totals", not store.load_marks(root) and _totals_line() == normal, _totals_line())
 
     # A part of the block.
     _right_click(_point(find("dayStrip"), clock + 90 * 60))
@@ -346,7 +346,7 @@ def away_checks(check, backend, day):
     _right_click(entry.mapToScene(QPointF(entry.width() / 2, entry.height() / 2)).toPoint())
     click("entryRemoveMarkMenuItem")
     pump(0.8)
-    check("a the entry's mark can be removed", not marks.load(root) and _totals_line() == normal, _totals_line())
+    check("a the entry's mark can be removed", not store.load_marks(root) and _totals_line() == normal, _totals_line())
 
     # Zoom.
     check("a the whole day is shown at first", find("zoomResetButton") is None)
