@@ -20,7 +20,7 @@ wait_for(lambda: status()["state"] == "recording")
 print("== X11 windows, as many games use")
 check("an X server for older applications is running", wait_for(lambda: os.environ.get("DISPLAY"), 10),
       os.environ.get("DISPLAY", "none"))
-x11 = subprocess.Popen([sys.executable, str(ROOT / "tests" / "e2e" / "testwindow.py"), "test.editor",
+x11 = subprocess.Popen([sys.executable, str(Path(__file__).with_name("testwindow.py")), "test.editor",
                         "Dungeon, floor 3"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
                        env={**os.environ, "QT_QPA_PLATFORM": "xcb"})
 x11.stdout.readline()

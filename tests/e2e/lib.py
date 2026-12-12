@@ -195,7 +195,7 @@ class TestWindow:
 
     def __init__(self, identifier, title):
         self.process = subprocess.Popen(
-            [sys.executable, str(ROOT / "tests" / "e2e" / "testwindow.py"), identifier, title],
+            [sys.executable, str(Path(__file__).with_name("testwindow.py")), identifier, title],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
         self.process.stdout.readline()  # Shown.
         wait_for(lambda: window_with(title))
