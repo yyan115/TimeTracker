@@ -1,17 +1,29 @@
-"""Measures a screen of the window.
+"""Every screen at several window sizes, text sizes and both themes, measured.
 
-Finds cut off, overlapping or overflowing text, controls that are squeezed or
-lie on each other, columns that do not line up and text with too little
-contrast. Text that is cut off on purpose, such as a window title, carries the
-property `elidable`.
+TT_SIZES=0,3 limits the sizes, TT_THEMES=light the themes, TT_VIEWS=now the views.
+Screenshots go to build/test-results/layout.
 """
 from collections import Counter
+from datetime import timedelta
+import os
+import time
 
+from desktop import (APPIMAGE, OUT, TestWindow, activate, check, finish, install_appimage, pump, set_settings,
+                     start_recorder, stop_recorder, today, window_application)
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QFontInfo
 from PySide6.QtQml import QQmlEngine, QQmlExpression
 
-import uikit
+qt_application, screen_warnings = window_application()
+
+import desktop  # noqa: E402
+import interface  # noqa: E402
+from timetracker import app as gui  # noqa: E402
+
+# Measuring a screen. Cut off, overlapping or overflowing text, controls that are
+# squeezed or lie on each other, columns that do not line up and text with too
+# little contrast are found. Text that is cut off on purpose, such as a window
+# title, carries the property `elidable`.
 
 TEXT_CLASSES = ("QQuickText", "QQuickTextInput", "QQuickTextEdit")
 # Interactive controls that must keep their size and must not lie on each other.
@@ -81,7 +93,7 @@ def clipped(item, rect):
 def settings_of(item):
     """Alignment, wrapping and eliding of a text. Python cannot read these directly."""
     expression = QQmlExpression(
-        QQmlEngine.contextForObject(uikit.window), item,
+        QQmlEngine.contextForObject(interface.window), item,
         "[Number(typeof effectiveHorizontalAlignment === 'undefined' ? 1 : effectiveHorizontalAlignment),"
         " Number(typeof verticalAlignment === 'undefined' ? 32 : verticalAlignment),"
         " Number(typeof wrapMode === 'undefined' ? 0 : wrapMode),"
@@ -126,7 +138,7 @@ def short(text):
 
 
 def visible_items():
-    for item in uikit.items():
+    for item in interface.items():
         if item.isVisible() and item.width() > 0 and item.height() > 0 and opacity(item) > 0.05:
             yield item
 
@@ -187,9 +199,9 @@ def check_controls(width, height):
         if shown.width() <= 0 or shown.height() <= 0:
             continue
         row = has_class(item, ROWS)
-        if not row and not marked(item, "elidable") and not has_class(item, ("QQuickTextField",)):
-            if item.width() < item.implicitWidth() - 1.5:
-                problems.append(f"control squeezed: {name} has {item.width():.0f} of {item.implicitWidth():.0f}")
+        kept = not row and not marked(item, "elidable") and not has_class(item, ("QQuickTextField",))
+        if kept and item.width() < item.implicitWidth() - 1.5:
+            problems.append(f"control squeezed: {name} has {item.width():.0f} of {item.implicitWidth():.0f}")
         if shown.width() < rect.width() - 1.5 or shown.left() < -1 or shown.right() > width + 1:
             problems.append(f"control cut off at an edge: {name}")
         if not row:
@@ -249,7 +261,7 @@ def check_contrast(image, window_width, popups_only=False):
             continue
         alpha = colour.alphaF() * opacity(item)
         front = tuple(alpha * f + (1 - alpha) * b
-                      for f, b in zip((colour.redF(), colour.greenF(), colour.blueF()), behind))
+                      for f, b in zip((colour.redF(), colour.greenF(), colour.blueF()), behind, strict=True))
         font = item.property("font")
         size = QFontInfo(font).pixelSize()
         large = size >= 24 or (size >= 18.6 and font.weight() >= 600)
@@ -286,7 +298,7 @@ def check_alignment(groups):
 
 def check_lists(unit):
     """Lists keep room for at least two rows."""
-    return [f"list has no room: {item.objectName()} is {item.height():.0f} high" for item in uikit.items()
+    return [f"list has no room: {item.objectName()} is {item.height():.0f} high" for item in interface.items()
             if item.objectName() in ("totalsList", "timelineList") and item.isVisible()
             and item.height() < unit * 3.5]
 
@@ -297,3 +309,136 @@ def audit(window, groups=(), contrast=True, popups_only=False, unit=19):
     if contrast:
         problems += check_contrast(window.grabWindow(), width, popups_only)
     return sorted(set(problems))
+
+
+# The screens to measure
+
+# The window of the program, a large screen, a wide one, a tall one, and the smallest window.
+SIZES = ((960, 680), (1920, 1080), (3440, 1440), (1080, 1920), (720, 480))
+ZOOMS = tuple(float(z) for z in os.environ.get("TT_ZOOMS", "1.0,1.5,2.0").split(","))
+SHOTS = OUT / "layout"
+SHOTS.mkdir(exist_ok=True)
+
+os.environ["APPIMAGE"] = str(APPIMAGE)
+install_appimage()
+desktop.sample_entries()
+base = today()
+desktop.write_history(base)
+desktop.write(base - timedelta(days=1), desktop.stress_rows(base - timedelta(days=1)))
+desktop.write(base, desktop.today_rows(base, time.time()))
+set_settings(reminders=[{"match": "Space Quest", "minutes": 45}, {"match": desktop.LONG_TITLE, "minutes": 1440}],
+             excluded=["Private Browsing", "Steam", desktop.LONG_TITLE, "diary"])
+
+windows = [TestWindow("desktop.kate", "budget.py — household — Kate"),
+           TestWindow("desktop.firefox", desktop.LONG_TITLE),
+           TestWindow("desktop.chat", "# study-group — Chat"),
+           TestWindow("desktop.game", "Space Quest, level 12")]
+start_recorder()
+activate("budget.py")
+pump(5)
+
+gui.configure(qt_application)
+engine, backend = gui.create(qt_application)
+window = engine.rootObjects()[0]
+interface.attach(window)
+appearance = engine.rootObjects()[0].property("appearance")
+
+
+def resize(width, height):
+    # A window manager keeps a window from becoming smaller than it asks to be.
+    window.setWidth(max(width, window.property("minimumWidth")))
+    window.setHeight(max(height, window.property("minimumHeight")))
+    pump(0.8)
+
+
+def history_week():
+    interface.open_page("history")
+    interface.select_period("week")
+    interface.show_totals()
+
+
+def history_month():
+    interface.open_page("history")
+    interface.select_period(f"month:{base:%Y-%m}")
+    interface.show_totals()
+
+
+def history_long():
+    interface.open_page("history")
+    interface.select_period("yesterday")
+    interface.show_totals()
+    interface.expand_app(desktop.LONG_APP)
+
+
+def history_timeline():
+    interface.open_page("history")
+    interface.select_period("yesterday")
+    interface.show_timeline()
+
+
+def settings_view(section, end):
+    def show():
+        interface.open_page("settings")
+        interface.show_section(section)
+        interface.scroll_settings(end)
+    return show
+
+
+def now_page():
+    interface.open_page("now")
+
+
+VIEWS = [("now", now_page), ("history-week", history_week), ("history-month", history_month),
+         ("history-long", history_long), ("history-timeline", history_timeline)]
+for section in interface.SETTINGS_SECTIONS:
+    VIEWS.append((f"settings-{section}", settings_view(section, False)))
+    VIEWS.append((f"settings-{section}-end", settings_view(section, True)))
+VIEWS += list(interface.extra_views())
+
+only = os.environ.get("TT_VIEWS", "")
+found = {}
+measured = 0
+sizes = [SIZES[int(i)] for i in os.environ.get("TT_SIZES", "0,1,2,3,4").split(",")]
+for theme in os.environ.get("TT_THEMES", "light,dark").split(","):
+    appearance.setTheme(theme)
+    pump(1)
+    for width, height in sizes:
+        print(f"== {theme} {width}x{height}", flush=True)
+        resize(width, height)
+        for zoom in ZOOMS:
+            appearance.setZoom(zoom)
+            pump(0.8)
+            resize(width, height)  # The smallest window grows with the text size.
+            for name, show in VIEWS:
+                if only and not name.startswith(only):
+                    continue
+                where = f"{theme} {width}x{height} {int(zoom * 100)}% {name}"
+                try:
+                    show()
+                    pump(0.4)
+                    # Colors do not depend on the size, so contrast is measured on two of them.
+                    problems = audit(window, interface.ALIGNED.get(name, ()),
+                                           contrast=(width, height) in SIZES[:2] and zoom in (1.0, 2.0),
+                                           popups_only=name.startswith("dialog"), unit=appearance.property("unit"))
+                except Exception as error:  # A view that cannot be shown is a failure.
+                    problems = [f"could not be shown: {type(error).__name__}: {error}"]
+                measured += 1
+                for problem in problems:
+                    if problem not in found:
+                        print(f"    new: {problem}  [{where}]", flush=True)
+                if zoom == 1.0 or width == 960:
+                    window.grabWindow().save(str(SHOTS / f"{theme}-{width}x{height}-{int(zoom * 100)}-{name}.png"))
+                for problem in problems:
+                    found.setdefault(problem, []).append(where)
+                interface.close_extras()
+
+for problem, places in sorted(found.items()):
+    print(f"    {problem}  [{len(places)}x, first: {places[0]}]")
+check(f"{measured} screens have no cut off, overlapping, misaligned or faint text", not found, f"{len(found)} problems")
+check("the window reported no layout or script warnings", not screen_warnings,
+      f"{len(screen_warnings)}: " + " | ".join(sorted(set(screen_warnings))[:4]))
+stop_recorder()
+for other in windows:
+    other.close()
+del engine
+finish()

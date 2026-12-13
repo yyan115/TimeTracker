@@ -1,48 +1,473 @@
 """Every control of the window, driven by mouse and keyboard events.
 
-AL_THEME=dark switches the colour scheme. Screenshots go to the output folder.
+TT_THEME=dark switches the color scheme. Screenshots go to build/test-results.
 """
 from datetime import datetime, timedelta
 import json
 import os
 from pathlib import Path
 import shutil
-import sys
 
-from PySide6.QtWidgets import QApplication
+from desktop import (APPIMAGE, OUT, Pointer, TestWindow, activate, check, close_window, config, desktop_entry,
+                     finish, install_appimage, pump, screenshot, set_settings, start_recorder, status, stop_recorder,
+                     store, today, wait_for, window_application, window_with, windows)
+from PySide6.QtCore import QCoreApplication, QPoint, QPointF, Qt
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtTest import QTest
 
-THEME = os.environ.get("AL_THEME", "light")
-config_home = Path(os.environ["XDG_CONFIG_HOME"])
-config_home.mkdir(parents=True, exist_ok=True)
-scheme = "BreezeDark" if THEME == "dark" else "BreezeLight"
-shutil.copy(f"/usr/share/color-schemes/{scheme}.colors", config_home / "kdeglobals")
-os.environ["QT_QPA_PLATFORMTHEME"] = "xdgdesktopportal"  # As the program sets it for its file dialog.
-qt_application = QApplication(sys.argv[:1])
+THEME = os.environ.get("TT_THEME", "light")
+qt_application, screen_warnings = window_application(THEME)
 
-from PySide6.QtCore import qInstallMessageHandler  # noqa: E402
-
-# Layout loops and script errors are reported as messages, not as failures.
-screen_warnings = []
-
-
-def record_message(mode, context, message):
-    if ".qml" in message or ".qml" in (context.file or "") or "recursive rearrange" in message:
-        screen_warnings.append(message.split("timetracker/")[-1])
-    sys.stderr.write(message + "\n")
-
-
-qInstallMessageHandler(record_message)
-
-from PySide6.QtCore import QPointF, Qt  # noqa: E402
-from PySide6.QtTest import QTest  # noqa: E402
-
-from lib import (APPIMAGE, OUT, Pointer, TestWindow, close_window, screenshot, activate, check, config,  # noqa: E402
-                 desktop_entry, finish, install_appimage, pump, set_settings, start_recorder, status,
-                 stop_recorder, store, today, wait_for, window_with, windows)
+import interface  # noqa: E402
+from interface import (anywhere, click, find, items, label, open_page, press,  # noqa: E402
+                       scroll_into_view, select_period, show_timeline, show_totals, texts)
 from timetracker import app as gui, integration  # noqa: E402
-import design  # noqa: E402
-import uikit  # noqa: E402
-from uikit import anywhere, click, find, items, label, press, texts  # noqa: E402
+
+
+def _value(item, name):
+    value = item.property(name)
+    return value.toVariant() if hasattr(value, "toVariant") else value
+
+
+def _grab(name):
+    pump(0.6)
+    interface.window.grabWindow().save(str(OUT / f"light-{name}.png"))
+
+
+def _totals_line():
+    return label("totalLabel")
+
+
+def _point(strip, at, lane=False):
+    """The place of a moment on the day bar, or in the mark lane under it. `at` is seconds in the day."""
+    start, end = strip.property("viewFrom"), strip.property("viewTo")
+    y = strip.property("barHeight") / 2
+    if lane:
+        y = strip.property("barHeight") + strip.property("laneGap") + strip.property("lane") / 2
+    return strip.mapToScene(QPointF((at - start) / (end - start) * strip.width(), y)).toPoint()
+
+
+def _right_click(point):
+    QTest.mouseClick(interface.window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, point)
+    pump(0.7)
+
+
+def _wheel(point, notches):
+    """Ctrl + scroll at a place in the window. Positive notches scroll up."""
+    window = interface.window
+    QTest.mouseMove(window, point)
+    pump(0.3)
+    event = QWheelEvent(QPointF(point), QPointF(window.mapToGlobal(point)), QPoint(0, 0), QPoint(0, 120 * notches),
+                        Qt.MouseButton.NoButton, Qt.KeyboardModifier.ControlModifier,
+                        Qt.ScrollPhase.NoScrollPhase, False)
+    QCoreApplication.sendEvent(window, event)
+    pump(0.6)
+
+
+def _top(name):
+    item = find(name)
+    return item.mapToScene(QPointF(0, 0)).y() if item is not None else None
+
+
+def _type(name, value):
+    click(name)
+    press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+    press(Qt.Key.Key_Backspace)
+    for character in value:
+        QTest.keyClick(interface.window, character)
+    pump(0.2)
+
+
+def _entry(title_start, start_text):
+    """The timeline entry that starts at a time and is headed by a title."""
+    for item in items():
+        if item.objectName() == "entry" and item.isVisible() and str(_value(item, "startShort")) == start_text:
+            return item
+    return None
+
+
+def away_checks(check, backend, day):
+    """Away time, marks, zoom and the away limit, on a day that has a run of two hours without input.
+
+    The day holds 30 minutes with input, 2 hours without input (away), 20 minutes with input,
+    40 minutes without input (idle) and 10 minutes with input. It starts at 09:00.
+    """
+    window = interface.window
+    root = config.data_dir()
+    normal = "Total 1h 40m · Idle 40m 00s · Away 2h 00m"
+    open_page("history")
+    month = f"month:{day:%Y-%m}"
+    if find("expand_" + month) is not None and find(f"period_day:{day.isoformat()}") is None:
+        click("expand_" + month)
+    click(f"period_day:{day.isoformat()}")
+    pump(0.8)
+    check("a the day is shown", label("periodHeading") == f"{day:%a} {day.day} {day:%b %Y}", label("periodHeading"))
+    check("a time without input over an hour is counted apart as away", _totals_line() == normal, _totals_line())
+    picture = _value(find("dayStrip"), "picture")
+    check("a the bar shows the run as away and the shorter one as idle",
+          [s["state"] for s in picture["segments"]] == ["active", "away", "active", "idle", "active"],
+          str([s["state"] for s in picture["segments"]]))
+    check("a no line of notes is printed under the bar",
+          not any("Faded" in t or "Drag across" in t for t in texts()))
+    check("a the timeline names no other open apps", not any("Also open" in t for t in texts()))
+    check("a the timeline lists the away entry with an Away badge",
+          any(_value(e, "away") for e in [i for i in items() if i.objectName() == "entry"]))
+    _grab("away-day")
+    clock = 9 * 3600 - 4 * 3600  # 09:00, seconds after the start of the day at 04:00.
+    strip = find("dayStrip")
+    height, lists = strip.height(), _top("timelineList")
+
+    # A left click opens nothing.
+    click(strip)
+    check("a a left click on the bar opens no menu", find("hereMenuItem") is None)
+
+    # The whole away block, from the bar.
+    _right_click(_point(strip, clock + 90 * 60))
+    check("a a right click on a block offers the marks",
+          all(find(name) is not None for name in ("hereMenuItem", "awayMenuItem", "timesMenuItem")))
+    check("a an unmarked block offers no removal", find("removeMarkMenuItem") is None)
+    click("hereMenuItem")
+    pump(0.8)
+    saved = store.load_marks(root)
+    check("a I was here marks the whole block",
+          len(saved) == 1 and saved[0].kind == "here" and saved[0].end - saved[0].start == 7200
+          and _totals_line() == "Total 3h 40m · Idle 40m 00s", f"{saved} {_totals_line()}")
+    check("a the mark file is readable only by the user",
+          oct(config.data_dir().joinpath("marks.csv").stat().st_mode & 0o777) == "0o600")
+    check("a marking moves nothing on the page",
+          find("dayStrip").height() == height and _top("timelineList") == lists,
+          f"{find('dayStrip').height()} {_top('timelineList')} against {height} {lists}")
+    _right_click(_point(find("dayStrip"), clock + 90 * 60, lane=True))
+    check("a a right click on a mark offers to remove it", find("removeMarkMenuItem") is not None)
+    click("removeMarkMenuItem")
+    pump(0.8)
+    check("a removing the mark restores the totals", not store.load_marks(root) and _totals_line() == normal, _totals_line())
+
+    # A part of the block.
+    _right_click(_point(find("dayStrip"), clock + 90 * 60))
+    click("timesMenuItem")
+    pump(0.6)
+    check("a Choose times starts with the times of the block",
+          label("timesFrom") == "09:30" and label("timesTo") == "11:30", f"{label('timesFrom')} {label('timesTo')}")
+    _grab("choose-times")
+    _type("timesFrom", "11:20")
+    _type("timesTo", "09:40")
+    click("timesHereButton")
+    check("a a start after the end is refused", "before" in (label("timesProblem") or ""), label("timesProblem"))
+    _type("timesFrom", "09:40")
+    _type("timesTo", "11:20")
+    click("timesHereButton")
+    pump(0.8)
+    check("a a chosen part counts as active and the rest stays away",
+          _totals_line() == "Total 3h 20m · Idle 40m 00s · Away 20m 00s", _totals_line())
+    _grab("away-marked")
+    check("a the mark is drawn under the bar",
+          sum(1 for i in items() if i.objectName() == "dayMark" and i.isVisible()) == 1)
+    _right_click(_point(find("dayStrip"), clock + 90 * 60, lane=True))
+    click("removeMarkMenuItem")
+    pump(0.8)
+
+    # From a timeline entry.
+    entry = _entry("Editor", "11:30")
+    _right_click(entry.mapToScene(QPointF(entry.width() / 2, entry.height() / 2)).toPoint())
+    check("a a timeline entry offers the marks with its other actions",
+          all(find(name) is not None for name in ("hereMenuItem", "awayMenuItem", "timesMenuItem",
+                                                  "excludeAppMenuItem", "deleteEntryMenuItem")))
+    click("awayMenuItem")
+    pump(0.8)
+    check("a I was away takes the entry out of the total",
+          _totals_line() == "Total 1h 20m · Idle 40m 00s · Away 2h 20m", _totals_line())
+    entry = _entry("Editor", "11:30")
+    _right_click(entry.mapToScene(QPointF(entry.width() / 2, entry.height() / 2)).toPoint())
+    click("removeMarkMenuItem")
+    pump(0.8)
+    check("a the entry's mark can be removed", not store.load_marks(root) and _totals_line() == normal, _totals_line())
+
+    # Zoom.
+    check("a the whole day is shown at first", find("zoomResetButton") is None)
+    strip = find("dayStrip")
+    size = window.property("font").pointSizeF()
+    _wheel(_point(strip, clock + 60 * 60), 3)
+    start, end = strip.property("viewFrom"), strip.property("viewTo")
+    check("a Ctrl + scroll over the bar zooms at the pointer",
+          find("zoomResetButton") is not None and end - start < 4 * 3600 / 2 and start < clock + 60 * 60 < end,
+          f"{start} to {end}")
+    check("a zooming the bar leaves the text size", window.property("font").pointSizeF() == size)
+    check("a zooming moves nothing on the page",
+          strip.height() == height and _top("timelineList") == lists, f"{strip.height()} {_top('timelineList')}")
+    labels = [t["label"] for t in _value(strip, "ticks")]
+    check("a the labels follow the zoomed range",
+          len(labels) >= 3 and all(text[:2] in ("09", "10", "11") for text in labels), str(labels))
+    _grab("away-zoomed")
+    before = strip.property("viewFrom")
+    point = _point(strip, (start + end) / 2)
+    QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+    for step in range(1, 6):
+        QTest.mouseMove(window, point - QPoint(30 * step, 0))
+        pump(0.05)
+    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point - QPoint(150, 0))
+    pump(0.6)
+    check("a dragging moves along the zoomed bar", strip.property("viewFrom") > before,
+          f"{before} to {strip.property('viewFrom')}")
+    QTest.mouseDClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                      _point(strip, (strip.property("viewFrom") + strip.property("viewTo")) / 2))
+    pump(0.6)
+    check("a a double click shows the whole day", find("zoomResetButton") is None)
+    _wheel(_point(strip, clock + 60 * 60), 2)
+    click("zoomResetButton")
+    pump(0.6)
+    check("a Whole day shows the whole day again", find("zoomResetButton") is None)
+    heading = find("periodHeading")
+    _wheel(heading.mapToScene(QPointF(20, heading.height() / 2)).toPoint(), 1)
+    bigger = window.property("font").pointSizeF()
+    check("a Ctrl + scroll elsewhere still changes the text size", bigger > size, f"{size} to {bigger}")
+    _wheel(heading.mapToScene(QPointF(20, heading.height() / 2)).toPoint(), -1)
+
+    # The limit is a setting.
+    open_page("settings")
+    check("a the away limit can be switched off", _choose("awayCombo", 0))  # Never
+    open_page("history")
+    click(f"period_day:{day.isoformat()}")
+    pump(0.8)
+    check("a without a limit nothing is away", _totals_line() == "Total 3h 40m · Idle 2h 40m", _totals_line())
+    open_page("settings")
+    _choose("awayCombo", 2)  # 1 hour
+    open_page("history")
+    click(f"period_day:{day.isoformat()}")
+    pump(0.8)
+    check("a the default limit counts the run as away again", _totals_line() == normal, _totals_line())
+
+    # The 12-hour format.
+    open_page("settings")
+    check("t the time format can be chosen", _choose("timeFormatCombo", 2))  # 12-hour
+    scroll_into_view("dayStartField")
+    check("t the start of the day is shown with AM or PM",
+          label("dayStartField") == "4:00" and find("dayStartFieldPeriod") is not None, label("dayStartField"))
+    _type("dayStartField", "5:00")
+    press(Qt.Key.Key_Return)
+    pump(0.8)
+    check("t a typed time is saved in the 24-hour form", config.load()["dayStart"] == "05:00", config.load()["dayStart"])
+    _type("dayStartField", "14:00")
+    press(Qt.Key.Key_Return)
+    pump(0.8)
+    check("t an hour that does not exist with AM or PM is refused",
+          config.load()["dayStart"] == "05:00" and label("dayStartField") == "5:00"
+          and "AM or PM" in (label("settingsError") or ""), f"{label('dayStartField')} {label('settingsError')}")
+    _type("dayStartField", "4:00")
+    press(Qt.Key.Key_Return)
+    pump(0.8)
+    open_page("history")
+    click(f"period_day:{day.isoformat()}")
+    pump(0.8)
+    shown = texts()
+    check("t the timeline and the bar use AM and PM",
+          any(t.endswith("AM") and "–" in t for t in shown)
+          and any(t["label"].endswith(("AM", "PM")) for t in _value(find("dayStrip"), "ticks")), str(shown)[:200])
+    _grab("twelve-hour")
+    open_page("settings")
+    _choose("timeFormatCombo", 1)  # 24-hour
+    open_page("history")
+    click(f"period_day:{day.isoformat()}")
+    pump(0.8)
+
+    # The week chart splits idle time from active time and leaves out away time.
+    chart = backend.loadHistory("week", "")["chart"]
+    parts = [p for column in chart["days"] for p in column["parts"]]
+    check("a the chart has faded parts for idle time and counts no away time",
+          any(p["idle"] for p in parts) and any(column["away"] > 0 for column in chart["days"]),
+          str(parts[:3]))
+
+
+def _choose(name, index):
+    """Picks an entry of a combo box in Settings. Returns whether the box was found."""
+    scroll_into_view(name)
+    combo = find(name)
+    if combo is None:
+        return False
+    model = combo.property("model")
+    wanted = (model.toVariant() if hasattr(model, "toVariant") else model)[index]
+    click(combo)
+    pump(0.5)
+    entries = [i for i in items() if i.isVisible() and i.property("text") == wanted
+               and (i.objectName() == "option" or "ItemDelegate" in i.metaObject().className())]
+    if not entries:
+        return False
+    click(entries[-1])
+    pump(1)
+    return True
+
+
+def _pull(item, delta):
+    """Drags an item up or down by some pixels."""
+    window = interface.window
+    start = item.mapToScene(QPointF(item.width() / 2, item.height() / 2)).toPoint()
+    QTest.mousePress(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, start)
+    for step in range(1, 7):
+        QTest.mouseMove(window, start + QPointF(0, delta * step / 6).toPoint())
+        pump(0.05)
+    QTest.mouseRelease(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                       start + QPointF(0, delta).toPoint())
+    pump(0.6)
+
+
+def _sizes():
+    """What must not change with the size of the window."""
+    heading, search = find("periodHeading"), find("searchField")
+    export, delete = find("exportButton"), find("deleteButton")
+    return {"heading": heading.property("font").pointSizeF(), "search": search.width(),
+            "export": export.width(), "delete": delete.width(), "chart": find("columnChart").height(),
+            "side bar": find("tabNow").parentItem().width(),
+            "columns": [name for name in ("headFocused", "headIdle", "rowLabel") if find(name) is not None]}
+
+
+def history_checks(check, backend):
+    """The calendar, the fixed sizes and the handle between the chart and the lists."""
+    window = interface.window
+    open_page("history")
+    click("period_week")
+    pump(0.6)
+    week_total = label("totalLabel")
+    click("period_custom")
+    pump(0.6)
+    check("r Custom range opens a calendar with the last 7 days selected",
+          find("applyRangeButton") is not None and " to " in (label("rangeSummary") or ""), label("rangeSummary"))
+    _grab("calendar")
+    today = backend.rangeDefaults()["to"]
+    check("r today can be picked and no later day",
+          find("day_" + today).property("enabled")
+          and not any(i.property("enabled") for i in items() if i.objectName() > "day_" + today
+                      and i.objectName().startswith("day_")))
+    month = label("shownMonth")
+    click("previousMonth")
+    check("r the arrows change the month", label("shownMonth") != month, f"{month} to {label('shownMonth')}")
+    click("nextMonth")
+    check("r the calendar stops at the current month",
+          label("shownMonth") == month and not find("nextMonth").property("enabled"), label("shownMonth"))
+    click("quickWeek")
+    click("applyRangeButton")
+    pump(0.8)
+    check("r Apply shows the period between the dates",
+          find("applyRangeButton") is None and " to " in (label("periodHeading") or ""), label("periodHeading"))
+    columns = [i for i in items() if i.objectName() == "chartDay" and i.isVisible()]
+    check("r the chart has a column for each day of the range", len(columns) == 7, str(len(columns)))
+    check("r the entry in the side bar is marked while a range is shown",
+          bool(find("period_custom").property("selected")))
+    check("r the same days give the same total as Last 7 days", label("totalLabel") == week_total,
+          f"{label('totalLabel')!r} against {week_total!r}")
+    click("period_custom")
+    pump(0.5)
+    first = backend.rangeDefaults()["from"]
+    if find("day_" + first) is not None:
+        click("day_" + today)
+        click("day_" + first)
+        check("r two clicks select a range, in either order", " to " in (label("rangeSummary") or ""),
+              label("rangeSummary"))
+    click("day_" + today)
+    click("applyRangeButton")
+    pump(0.8)
+    check("r one day shows that day", find("dayStrip") is not None and " to " not in (label("periodHeading") or ""),
+          label("periodHeading"))
+    click("period_week")
+    pump(0.6)
+
+    # Nothing but the space changes with the window.
+    show_totals()
+    width, height = window.property("width"), window.property("height")
+    seen = {}
+    for size in ((window.property("minimumWidth"), 680), (1100, 800), (1600, 900), (1800, 600)):
+        window.setProperty("width", size[0])
+        window.setProperty("height", size[1])
+        pump(1)
+        show_totals()
+        seen[size] = _sizes()
+    first_size = next(iter(seen.values()))
+    check("r resizing the window changes no size, column or control",
+          all(values == first_size for values in seen.values()), str(seen))
+    window.setProperty("width", width)
+    window.setProperty("height", height)
+    pump(1)
+
+    # The handle between the chart and the lists.
+    chart = find("columnChart")
+    divider = find("chartDivider")
+    check("r the chart and its handle are shown", chart is not None and divider is not None)
+    before = chart.height()
+    show_totals()
+    lists = find("totalsList").height()
+    _pull(divider, -60)
+    after = find("columnChart").height()
+    check("r dragging the handle up makes the chart lower", after < before, f"{before} to {after}")
+    show_totals()
+    check("r the lists gain what the chart gave up", find("totalsList").height() > lists,
+          f"{lists} to {find('totalsList').height()}")
+    _pull(find("chartDivider"), -400)
+    smallest = find("columnChart").height()
+    check("r the chart stops at a readable height", 40 <= smallest < before, f"{smallest}, usual {before}")
+    _pull(find("chartDivider"), 40)
+    QTest.mouseDClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
+                      find("chartDivider").mapToScene(QPointF(find("chartDivider").width() / 2,
+                                                              find("chartDivider").height() / 2)).toPoint())
+    pump(0.6)
+    check("r a double click gives the chart its usual height", abs(find("columnChart").height() - before) < 2,
+          f"{find('columnChart').height()} against {before}")
+    _grab("history-week-handle")
+    window.setProperty("height", window.property("minimumHeight"))
+    pump(0.8)
+    check("r a low window keeps the chart at its height",
+          abs(find("columnChart").height() - before) < 2, str(find("columnChart").height()))
+    _grab("history-low")
+    window.setProperty("height", height)
+    pump(0.6)
+
+
+def side_bar_checks(check, backend):
+    """The side bar and what History shows from it."""
+    window = interface.window
+    open_page("now")
+    click("period_yesterday")
+    pump(0.5)
+    check("d a period in the side bar opens History from another page",
+          window.property("page") == "history" and label("periodHeading") == "Yesterday", label("periodHeading"))
+    check("d the side bar keeps the list of periods on every page",
+          all(find("period_" + key) is not None for key in ("today", "yesterday", "week")))
+    click("period_week")
+    pump(0.5)
+    check("d choosing Last 7 days in the side bar shows it", label("periodHeading") == "Last 7 days")
+    columns = sorted((i for i in items() if i.objectName() == "chartDay" and i.isVisible()), key=lambda i: i.x())
+    check("d the chart has a column for each of the 7 days", len(columns) == 7, str(len(columns)))
+    filled = [c for c in columns if _value(c, "modelData")["total"] > 0]
+    wanted = _value(filled[0], "modelData")["title"]
+    click(filled[0])
+    pump(0.5)
+    check("d a column of the chart opens its day", label("periodHeading") == wanted,
+          f"{label('periodHeading')!r}, wanted {wanted!r}")
+    strip = find("dayStrip")
+    segment = _value(strip, "picture")["segments"][0]
+    shown = _value(strip, "picture")
+    x = (segment["at"] + segment["seconds"] / 2 - shown["from"]) / (shown["to"] - shown["from"]) * strip.width()
+    QTest.mouseMove(window, strip.mapToScene(QPointF(x, strip.property("barHeight") / 2)).toPoint())
+    pump(0.8)
+    check("d the day strip names the app under the pointer", strip.property("hoverText") == segment["text"],
+          f"{strip.property('hoverText')!r}, wanted {segment['text']!r}")
+    width = window.property("width")
+    rail = find("tabNow").parentItem()
+    before = rail.width()
+    window.setProperty("width", window.property("minimumWidth"))
+    pump(1)
+    check("d a narrow window keeps the side bar with its periods and its recording state",
+          all(find(name) is not None for name in ("period_today", "tabNow", "stateLabel", "stateDot"))
+          and (find("pauseButton") or find("startButton")) is not None)
+    check("d the side bar has one width", find("tabNow").parentItem().width() == before,
+          f"{find('tabNow').parentItem().width()} against {before}")
+    window.setProperty("width", width)
+    pump(1)
+    dot, words, button = find("stateDot"), find("stateLabel"), find("pauseButton") or find("startButton")
+    left = dot.mapToScene(QPointF(0, 0)).x()
+    right = words.mapToScene(QPointF(words.property("contentWidth"), 0)).x()
+    middle = button.mapToScene(QPointF(button.width() / 2, 0)).x()
+    check("d the recording state is centered over its button", abs((left + right) / 2 - middle) <= 1.5,
+          f"state {(left + right) / 2:.1f}, button {middle:.1f}")
+
 
 os.environ["APPIMAGE"] = str(APPIMAGE)
 install_appimage()
@@ -90,7 +515,7 @@ pump(2)
 gui.configure(qt_application)
 engine, backend = gui.create(qt_application)
 window = engine.rootObjects()[0]
-uikit.attach(window)
+interface.attach(window)
 window.setWidth(960)
 window.setHeight(680)
 pump(3)
@@ -149,16 +574,14 @@ click("pauseButton")
 check("7 Resume resumes", not status()["paused"] and wait_for(lambda: label("stateLabel") == "Recording", 5))
 
 print("== History")
-design.open_page("history")
-design.show_periods()
+open_page("history")
 entries = sorted((i for i in items() if i.objectName().startswith("period_")), key=lambda i: i.y())
 periods = [i.property("text") for i in entries]
-check("7 periods are listed like a browser history",
+check("7 periods are listed in order, starting with Today",
       periods[:5] == ["Today", "Yesterday", "Last 7 days", "Custom range…", "This month"]
       and f"{old_month:%B %Y}" in periods, str(periods))
 check("7 today shows the recorded rows", timeline.rowCount() > 0 and label("periodHeading") == "Today",
       f"{timeline.rowCount()} rows")
-design.show_periods()
 click("period_yesterday")
 check("7 Yesterday shows its rows", timeline.rowCount() == len(SAMPLE), f"{timeline.rowCount()} rows")
 check("7 totals include idle time", label("totalLabel") == "Total 2h 50m · Idle 34m 00s",
@@ -167,7 +590,7 @@ shot("history-yesterday")
 
 
 def total_rows():
-    design.show_totals()
+    show_totals()
     found = sorted((i for i in items() if i.isVisible() and (i.objectName().startswith("appRow_")
                     or i.objectName().startswith("titleRow_"))), key=lambda i: i.y())
     return [(i.property("kind"), i.property("label"), i.property("focused"), i.property("idle")) for i in found]
@@ -175,7 +598,7 @@ def total_rows():
 
 def cells():
     """The totals table as it is displayed, not as the model holds it."""
-    design.show_totals()
+    show_totals()
     table = {}
     for item in items():
         if item.isVisible() and item.objectName().startswith("appRow_"):
@@ -188,17 +611,17 @@ check("7 every column of the totals table shows its values", cells() == {
     "Game": ("1h 05m", ""), "Editor": ("57m 00s", ""),
     "Browser": ("42m 00s", "34m 00s"), "Chat": ("6m 00s", "")}, str(cells()))
 
-design.show_timeline()
+show_timeline()
 chat_line = next(i for i in items() if i.objectName() == "entry" and i.isVisible() and i.property("app") == "Chat")
 shown_line = [i.property("text") for i in items(chat_line)
               if i.isVisible() and isinstance(i.property("text"), str) and i.property("text")]
 check("7 a timeline entry displays its time, app, title, duration and other apps",
-      all(text in shown_line for text in design.entry_texts("11:29:00", "11:35:00", "Chat", "# general — Chat",
+      all(text in shown_line for text in interface.entry_texts("11:29:00", "11:35:00", "Chat", "# general — Chat",
                                                           "6m 00s", "Browser, Game")), str(shown_line))
 
 print("== Titles inside an app")
 check("n3 apps start collapsed", all(row[0] == "app" for row in total_rows()), str(total_rows()))
-design.show_totals()
+show_totals()
 click("expandApp_Browser")
 shown = total_rows()
 position = next(i for i, row in enumerate(shown) if row[1] == "Browser")
@@ -211,33 +634,27 @@ shot("history-expanded")
 click("expandApp_Browser")
 click("expandApp_Editor")
 check("n3 collapsing hides the titles", all(row[0] == "app" for row in total_rows()))
-design.show_periods()
 click("period_week")
 today_rows = len([r for r in store.read_day(config.data_dir(), base) if r.seconds > 0])
 check("7 Last 7 days adds the days together", abs(timeline.rowCount() - len(SAMPLE) - 3 - today_rows) <= 1,
       f"{timeline.rowCount()} rows, {today_rows} of them today")
 shot("history-week")
 month_key = f"month:{old_month:%Y-%m}"
-design.show_periods()
 click("period_" + month_key)
 check("7 an older month shows its rows",
       timeline.rowCount() == 2 and label("periodHeading") == f"{old_month:%B %Y}", label("periodHeading"))
-design.show_periods()
 click("expand_" + month_key)
 day_key = f"period_day:{old_month.isoformat()}"
 check("7 a month expands into days", find(day_key) is not None)
 stray = [i.objectName() for i in items() if i.objectName().startswith("period_") and i.objectName() != "period_" + month_key
          and (i.property("activeFocus") or i.property("highlighted"))]
 check("7 opening a month leaves only that month marked", not stray, str(stray))
-design.show_periods()
 click(day_key)
 check("7 a single day can be opened", timeline.rowCount() == 2)
 shot("history-day")
-design.show_periods()
 click("expand_" + month_key)
 check("7 a month collapses again", find(day_key) is None)
 
-design.show_periods()
 click("period_yesterday")
 type_into("searchField", "rice", submit=False)
 pump(0.8)
@@ -279,7 +696,7 @@ print("== Deleting single entries")
 
 
 def entry_lines():
-    design.show_timeline()
+    show_timeline()
     return sorted((i for i in items() if i.objectName() == "entry" and i.isVisible()), key=lambda i: i.y())
 
 
@@ -372,15 +789,15 @@ AWAY_SAMPLE = [
 ]
 away_day = base - timedelta(days=2)
 seed(away_day, AWAY_SAMPLE)
-design.away_checks(check, backend, away_day)
-design.history_checks(check, backend)
+away_checks(check, backend, away_day)
+history_checks(check, backend)
 
 print("== Settings")
-design.open_page("settings")
+open_page("settings")
 shot("settings")
-design.reveal("dataPathField")
+scroll_into_view("dataPathField")
 check("7 the data location is shown", find("dataPathField").property("text") == str(config.data_dir()))
-design.reveal("startWithPcSwitch")
+scroll_into_view("startWithPcSwitch")
 click("startWithPcSwitch")
 entry = integration.autostart_file()
 check("7 Start with PC adds the autostart entry",
@@ -394,8 +811,8 @@ check("7 without a Plasma desktop the widget switch reports why and stays off",
 integration.widget_dir().exists() and shutil.rmtree(integration.widget_dir())
 integration.sync_menu()
 
-design.open_page("now")
-design.open_page("settings")
+open_page("now")
+open_page("settings")
 
 
 def background():
@@ -411,35 +828,34 @@ print("== Theme")
 system_light = THEME == "light"
 check("n1 the window starts with the desktop's colors", (background() > 128) == system_light, str(background()))
 for index, (name, bright) in enumerate((("Light", True), ("Dark", False)), start=1):
-    design.reveal("themeCombo")
+    scroll_into_view("themeCombo")
     choose("themeCombo", index)
     check(f"n1 {name} applies at once", (background() > 128) == bright and saved_window()["theme"] == name.lower(),
           f"lightness {background()}")
     shot(f"theme-{name.lower()}-settings")
-    design.open_page("now")
+    open_page("now")
     shot(f"theme-{name.lower()}-now")
-    design.open_page("history")
-    design.show_periods()
+    open_page("history")
     click("period_week")
     shot(f"theme-{name.lower()}-history")
-    design.open_page("settings")
-design.reveal("themeCombo")
+    open_page("settings")
+scroll_into_view("themeCombo")
 choose("themeCombo", 0)
 check("n1 System returns to the desktop's colors",
       (background() > 128) == system_light and saved_window()["theme"] == "system", str(background()))
 
 print("== Text size")
-appearance = engine.rootContext().contextProperty("appearance")
+appearance = engine.rootObjects()[0].property("appearance")
 keys = Pointer()
 CTRL, PLUS, MINUS, ZERO = 29, 13, 12, 11
 frame = window_with("Time Tracker")
 keys.move(frame["x"] + frame["width"] / 2, frame["y"] + frame["height"] / 2)
-design.open_page("now")
+open_page("now")
 
 
 def text_height():
-    # A text that the layout shows at every size, named in design.py.
-    return find(design.TEXT_PROBE).height()
+    # A text that the layout shows at every size, named in interface.py.
+    return find(interface.TEXT_PROBE).height()
 
 
 normal = text_height()
@@ -494,17 +910,16 @@ for level in (1.0, 1.5, 2.0):
     # As short as the window may be, so that both lists need a scroll bar.
     window.setHeight(max(480, window.property("minimumHeight")))
     pump(1)
-    design.open_page("history")
-    design.show_periods()
+    open_page("history")
     click("period_week")
-    design.show_totals()
+    show_totals()
     # Open apps make the list long enough to scroll in every layout. The buttons
     # are tested above; here a row may be out of view, so the model is told.
     for name in ("Browser", "Editor", "Game"):
         backend.totals.toggle(name)
     pump(0.8)  # The list takes its new rows in the next frames.
-    for bar, cells_shown in design.SCROLL_BARS:
-        (design.show_totals if bar == "totalsBar" else design.show_timeline)()
+    for bar, cells_shown in interface.SCROLL_BARS:
+        (show_totals if bar == "totalsBar" else show_timeline)()
         hidden, scrolling = covered(bar, cells_shown)
         check(f"x the {bar.replace('Bar', '')} scroll bar covers nothing at {int(level * 100)}%",
               scrolling and not hidden,
@@ -518,24 +933,23 @@ for level in (0.7, 1.5, 2.0):
     appearance.setZoom(level)
     pump(1)
     for name in ("now", "history", "settings"):
-        design.open_page(name)
+        open_page(name)
         if name == "history":
-            design.show_periods()
             click("period_week")
-            design.show_totals()
+            show_totals()
             click("expandApp_Browser")
         shot(f"zoom{int(level * 100)}-{name}")
         if name == "history":
             click("expandApp_Browser")
-    design.reveal("zoomCombo")
+    scroll_into_view("zoomCombo")
     check(f"n2 the tabs and buttons stay usable at {int(level * 100)}%",
-          find("zoomCombo") is not None and design.pages_reachable())
-design.reveal("zoomCombo")
+          find("zoomCombo") is not None and interface.pages_reachable())
+scroll_into_view("zoomCombo")
 choose("zoomCombo", 3)
 check("n2 the size can be chosen in Settings", appearance.property("zoom") == 1.0 and saved_window()["zoom"] == 1.0)
 
 print("== Idle limit")
-design.reveal("idleCombo")
+scroll_into_view("idleCombo")
 check("n6 the limit starts at 5 minutes", find("idleCombo").property("currentIndex") == 1)
 choose("idleCombo", 2)
 check("n6 a new limit is saved", config.load()["idleSeconds"] == 600, str(config.load()["idleSeconds"]))
@@ -543,12 +957,12 @@ choose("idleCombo", 1)
 check("n6 and can be changed back", config.load()["idleSeconds"] == 300)
 
 print("== Reminders")
-design.reveal("reminderMatch")
+scroll_into_view("reminderMatch")
 type_into("reminderMatch", "Game", submit=False)
 click("addReminderButton")
 check("n8 a reminder is added", config.load()["reminders"] == [{"match": "Game", "minutes": 45}],
       str(config.load()["reminders"]))
-design.reveal("reminderMatch")
+scroll_into_view("reminderMatch")
 click(find("reminderMinutes").property("contentItem"))
 press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
 for character in "10":
@@ -557,15 +971,15 @@ type_into("reminderMatch", "VideoSite", submit=False)
 click("addReminderButton")
 check("n8 a typed limit is used", config.load()["reminders"][-1] == {"match": "VideoSite", "minutes": 10},
       str(config.load()["reminders"]))
-design.reveal("reminderMatch")
+scroll_into_view("reminderMatch")
 shot("settings-reminders")
 click("removeReminder_0")
 check("n8 a reminder is removed", [r["match"] for r in config.load()["reminders"]] == ["VideoSite"],
       str(config.load()["reminders"]))
-design.reveal("removeReminder_0")
+scroll_into_view("removeReminder_0")
 click("removeReminder_0")
 check("no screen uses the old wording", not any("No input" in t for t in texts()))
-design.reveal("dayMode_0")
+scroll_into_view("dayMode_0")
 choose("dayMode_0", 2)
 check("7 a weekday can be set to Off", config.load()["days"][0]["mode"] == "off", str(config.load()["days"][0]))
 choose("dayMode_0", 1)
@@ -583,13 +997,13 @@ shot("settings-hours")
 choose("dayMode_0", 0)
 check("7 a weekday returns to All day", config.load()["days"][0]["mode"] == "all")
 check("7 other weekdays were not changed", all(d["mode"] == "all" for d in config.load()["days"]))
-design.reveal("dayStartField")
+scroll_into_view("dayStartField")
 type_into("dayStartField", "05:30")
 check("7 the day start is saved", config.load()["dayStart"] == "05:30")
 type_into("dayStartField", "04:00")
 
 
-design.reveal_auto_delete()
+scroll_into_view("autoDeleteCombo")
 old_file = store.day_path(config.data_dir(), old_month)
 choose("autoDeleteCombo", 2)
 check("7 turning on auto-delete asks first", find("confirmAutoDeleteButton") is not None and old_file.exists())
@@ -599,33 +1013,33 @@ check("7 confirming applies auto-delete",
       config.load()["autoDeleteDays"] == 30 and wait_for(lambda: not old_file.exists(), 5))
 choose("autoDeleteCombo", 0)
 check("7 auto-delete can be turned off", config.load()["autoDeleteDays"] == 0)
-design.reveal_excluded()
+interface.reveal_excluded()
 type_into("excludedField", "diary")
 check("7 an excluded title is added", config.load()["excluded"] == ["Private Browsing", "diary"],
       str(config.load()["excluded"]))
-design.reveal_excluded()
+interface.reveal_excluded()
 shot("settings-bottom")
 click("removeExcluded_0")
 check("7 an excluded title is removed", config.load()["excluded"] == ["Private Browsing"])
-design.reveal_excluded()
+interface.reveal_excluded()
 type_into("excludedField", "notes", submit=False)
 click("addExcludedButton")
 check("7 the Add button adds an entry", "notes" in config.load()["excluded"])
-design.reveal_excluded()
+interface.reveal_excluded()
 click("removeExcluded_0")
-design.reveal_excluded()
+interface.reveal_excluded()
 
 print("== Private windows switch")
-design.reveal("privateSwitch")
+scroll_into_view("privateSwitch")
 check("p private windows are excluded by default",
       find("privateSwitch").property("checked") and config.load()["excluded"] == ["Private Browsing"])
 check("p an entry that never matched says so", label("privateState") == "Not matched yet", label("privateState"))
 shot("settings-private")
-design.reveal_excluded()
+interface.reveal_excluded()
 check("p the list holds only added entries, so the switch has no Remove button",
       find("removeExcluded_0") is None and anywhere("removeExcluded_0") is None)
 type_into("excludedField", "diary")
-design.reveal("privateSwitch")
+scroll_into_view("privateSwitch")
 click("privateSwitch")
 check("p switching it off removes only that exclusion", config.load()["excluded"] == ["diary"]
       and not find("privateSwitch").property("checked"), str(config.load()["excluded"]))
@@ -633,9 +1047,9 @@ shot("settings-private-off")
 click("privateSwitch")
 check("p switching it on adds the exclusion again, first", config.load()["excluded"] == ["Private Browsing", "diary"]
       and find("privateSwitch").property("checked"), str(config.load()["excluded"]))
-design.reveal_excluded()
+interface.reveal_excluded()
 click("removeExcluded_0")
-design.reveal_excluded()
+interface.reveal_excluded()
 
 print("== Choosing what to exclude")
 
@@ -713,7 +1127,7 @@ check("x a click chooses an entry", find("excludedFieldInput").property("text") 
 click("addExcludedButton")
 check("x the chosen app is added and in use", config.load()["excluded"][-1] == "Editor"
       and wait_for(lambda: excluded_state(1) == "In use now", 8), f"{config.load()['excluded']} {excluded_state(1)}")
-design.reveal_excluded()
+interface.reveal_excluded()
 shot("settings-exclusion-active")
 game.close()
 check("x after the window closes the entry says when it last matched",
@@ -722,16 +1136,17 @@ shot("settings-exclusion-last")
 click("removeExcluded_1")
 click("removeExcluded_0")
 check("x entries can be removed", config.load()["excluded"] == ["Private Browsing"])
-design.reveal("reminderMatch")
+scroll_into_view("reminderMatch")
 click("reminderMatchOpen")
 click(choice("Chat"))
 check("x reminders offer the same choices", find("reminderMatchInput").property("text") == "Chat"
-      and (label("reminderPreview") or "").startswith("Matches app Chat"), label("reminderPreview"))
+      and (label("reminderPreview") or "").startswith("Matches app Chat"),
+      f"{find('reminderMatchInput').property('text')!r} {label('reminderPreview')!r}")
 shot("settings-reminder-picker")
 type_into("reminderMatch", "", submit=False)
-design.reveal_excluded()
+interface.reveal_excluded()
 before = {w["title"] for w in windows()}
-design.reveal("openFolderButton")
+scroll_into_view("openFolderButton")
 click("openFolderButton")
 opened = wait_for(lambda: [w for w in windows() if w["title"] not in before], 20)
 check("7 Open folder opens the data location", opened and "time-tracker" in opened[0]["title"],
@@ -741,7 +1156,7 @@ for item in opened or []:
 
 print("== Recorder not running")
 window.requestActivate()
-design.open_page("now")
+open_page("now")
 stop_recorder()
 pump(2)
 check("7 a stopped recorder is reported", label("stateLabel") == "Recorder not running"
@@ -753,16 +1168,16 @@ check("7 Start recorder starts it", wait_for(integration.running, 20) and wait_f
 
 print("== Today's summary")
 stop_recorder()  # The records stand still while they are compared.
-design.open_page("history")
-design.select_period("today")
+open_page("history")
+select_period("today")
 pump(0.8)
 in_history = label("totalLabel").removeprefix("Total ").split(" · ")[0]
-design.open_page("now")
+open_page("now")
 pump(1)
 check("t the first page shows the same total for today as History",
       in_history != "0s" and (label("todayTotal") or "").split(" · ")[0] == in_history,
       f"first page {label('todayTotal')!r}, History {in_history!r}")
-design.extra_checks(check, backend)
+side_bar_checks(check, backend)
 
 check("the window reported no layout or script warnings", not screen_warnings,
       f"{len(screen_warnings)}: " + " | ".join(sorted(set(screen_warnings))[:4]))

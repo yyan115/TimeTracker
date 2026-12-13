@@ -11,5 +11,6 @@ ignore = [
 [tool.ruff.lint.per-file-ignores]
 # Each command loads only the parts of Qt that it needs.
 "src/main.py" = ["PLC0415"]
-# Expected values are written out where they are checked.
-"tests/*" = ["PLR2004", "PLC0415", "PLR0915", "PLR0912", "C901", "E402", "E501"]
+# Tests are long scripts that write out the values they expect. They work on one
+# window and keep log files open while a program writes to them.
+"tests/*" = ["C901", "E402", "E501", "PLC0415", "PLR0912", "PLR0915", "PLR0917", "PLR2004", "PLW0603", "SIM115"]
