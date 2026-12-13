@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import random
 import shutil
+import socket
 import subprocess
 import sys
 import time
@@ -22,6 +23,9 @@ BASE = Path(os.environ["TT_BASE"])
 FLATPAK = os.environ.get("TT_PACKAGE") == "flatpak"
 SANDBOXED = os.path.exists("/.flatpak-info")
 INSTALLED = Path("/app/share/time-tracker")
+if SANDBOXED:
+    # The sandbox is given no display of its own, so the hidden desktop's is named here.
+    os.environ["WAYLAND_DISPLAY"] = str(BASE / "run" / "wayland-e2e")
 sys.path.insert(0, str(INSTALLED if SANDBOXED else ROOT / "src"))
 
 from timetracker import APP_ID, app as gui, config, integration, recorder, store  # noqa: E402
@@ -265,6 +269,10 @@ class TestWindow:
 
 # Input
 
+# Input requests of a test inside the Flatpak's sandbox are sent from outside it.
+INPUT_SOCKET = BASE / "input.sock"
+
+
 class Pointer:
     """Moves and clicks the pointer through KWin's input emulation."""
 
@@ -275,26 +283,34 @@ class Pointer:
     FIXED = 256  # Coordinates are sent in 256ths.
 
     def __init__(self):
+        if SANDBOXED:
+            return  # A sandboxed program is not offered input emulation.
         self.connection = recorder.Connection()
         self.device, version = self.connection.bind("org_kde_kwin_fake_input", 4)
         assert version >= 3
-        self.connection.send(self.device, self.AUTHENTICATE, recorder.string("e2e") + recorder.string("tests"))
+        self.send(self.AUTHENTICATE, recorder.string("e2e") + recorder.string("tests"))
+
+    def send(self, request, payload):
+        if SANDBOXED:
+            with socket.socket(socket.AF_UNIX) as relay:
+                relay.connect(str(INPUT_SOCKET))
+                relay.sendall(f"{request} {payload.hex()}\n".encode())
+                assert relay.recv(3) == b"ok\n", "the input relay did not answer"
+            return
+        self.connection.send(self.device, request, payload)
         self.connection.roundtrip()
 
     def move(self, x, y):
-        self.connection.send(self.device, self.MOTION_ABSOLUTE, recorder.uint(int(x * self.FIXED), int(y * self.FIXED)))
-        self.connection.roundtrip()
+        self.send(self.MOTION_ABSOLUTE, recorder.uint(int(x * self.FIXED), int(y * self.FIXED)))
 
     def key(self, code):
         """Presses a key given by its Linux input event code."""
         for state in (1, 0):
-            self.connection.send(self.device, self.KEY, recorder.uint(code, state))
-            self.connection.roundtrip()
+            self.send(self.KEY, recorder.uint(code, state))
             pump(0.1)
 
     def hold(self, code, down):
-        self.connection.send(self.device, self.KEY, recorder.uint(code, 1 if down else 0))
-        self.connection.roundtrip()
+        self.send(self.KEY, recorder.uint(code, 1 if down else 0))
         pump(0.1)
 
     def chord(self, modifier, code):
@@ -308,25 +324,39 @@ class Pointer:
         for _ in range(abs(notches)):
             distance = self.NOTCH * self.FIXED
             value = (-distance if notches > 0 else distance) & 0xFFFFFFFF
-            self.connection.send(self.device, self.AXIS, recorder.uint(0, value))
-            self.connection.roundtrip()
+            self.send(self.AXIS, recorder.uint(0, value))
             pump(0.15)
 
     def nudge(self):
-        self.connection.send(self.device, self.MOTION, recorder.uint(self.FIXED, self.FIXED))
-        self.connection.roundtrip()
+        self.send(self.MOTION, recorder.uint(self.FIXED, self.FIXED))
 
     def click(self, x, y):
         self.move(x, y)
         pump(0.3)
         for state in (1, 0):
-            self.connection.send(self.device, self.BUTTON, recorder.uint(self.LEFT, state))
-            self.connection.roundtrip()
+            self.send(self.BUTTON, recorder.uint(self.LEFT, state))
             pump(0.1)
 
 
+def relay_input():
+    """Sends on what a sandboxed test asks for, until the hidden desktop is closed."""
+    pointer = Pointer()
+    with socket.socket(socket.AF_UNIX) as server:
+        server.bind(str(INPUT_SOCKET))
+        server.listen()
+        while True:
+            client, _ = server.accept()
+            with client, client.makefile("r") as lines:
+                request, payload = lines.readline().split()
+                pointer.send(int(request), bytes.fromhex(payload))
+                client.sendall(b"ok\n")
+
+
 def screenshot(name):
+    """A picture of the whole desktop, to look at afterwards. No check reads it."""
     target = OUT / f"{name}.png"
+    if SANDBOXED:
+        return target  # The sandbox has no program that takes one.
     subprocess.run(["spectacle", "--background", "--nonotify", "--fullscreen", "--output", str(target)],
                    capture_output=True, timeout=60, check=False)
     return target
@@ -492,3 +522,7 @@ def stress_rows(day):
                               index % 5 != 0))
         clock += seconds
     return rows
+
+
+if __name__ == "__main__":
+    relay_input()

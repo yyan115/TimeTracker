@@ -101,7 +101,7 @@ def scenario_command(scenario, out, base):
         return [str(PYTHON), "-u", *script]
     # The window test sends keys and pointer input, which a sandboxed program may not, so
     # it is given the hidden desktop's display directly.
-    grants = ["--nosocket=wayland", f"--env=WAYLAND_DISPLAY={base / 'run' / 'wayland-e2e'}", f"--filesystem={base}",
+    grants = ["--nosocket=wayland", f"--filesystem={base}",
               f"--filesystem={ROOT}:ro", f"--filesystem={out}", "--own-name=org.test.Harness"]
     return ["flatpak", "run", *grants, "--command=python3", APP_ID, "-u", "-B", *script]
 
@@ -151,6 +151,8 @@ def run_scenario(name, scenario):
                       # Helper programs started on demand must find this desktop's display, or
                       # they crash.
                       "dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY\n"
+                      # A sandboxed test has its keys and pointer moved from here.
+                      + (f"{shlex.join([str(PYTHON), str(TESTS / 'desktop.py')])} &\n" if scenario.sandboxed else "") +
                       f"{shlex.join(scenario_command(scenario, out, base))} "
                       f"> {shlex.quote(str(log))} 2>&1\n"
                       f"echo $? > {shlex.quote(str(result))}\n")

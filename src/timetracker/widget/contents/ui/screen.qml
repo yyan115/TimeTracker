@@ -12,16 +12,15 @@ Item {
     readonly property int second: 1000  // In milliseconds, as timers count.
     readonly property int minuteSeconds: 60
     readonly property int hourSeconds: 3600
-    // The recorder is asked this often, and a much older answer means it has stopped.
+    // How often the recorder is asked.
     readonly property int askSeconds: 10
-    readonly property int staleSeconds: 35
     // Text that matters less is drawn faded.
     readonly property real secondary: 0.7
     readonly property int barThickness: 3
     property var status: null
     property int now: Math.floor(Date.now() / second)
 
-    readonly property bool running: !!status && now - status.updated < staleSeconds
+    readonly property bool running: !!status
     readonly property string state_: running ? status.state : "stopped"
     readonly property string recorder: "io.github.yyan115.TimeTracker.Recorder"
     readonly property string call: "busctl --user --auto-start=no --json=short call " + recorder + " /Recorder " + recorder

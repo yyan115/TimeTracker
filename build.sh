@@ -161,6 +161,9 @@ flatpak_bundle() {
 case "${1:-both}" in
     appimage) appimage ;;
     flatpak) flatpak_bundle ;;
-    both) appimage && flatpak_bundle ;;
+    both)
+        appimage
+        flatpak_bundle
+        ;;
     *) echo "Usage: ./build.sh [appimage|flatpak]" >&2; exit 2 ;;
 esac

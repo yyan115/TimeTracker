@@ -17,7 +17,9 @@ finish-args:
   - --socket=fallback-x11
   - --share=ipc
   - --device=dri
-  # The window in front, the widget, the screen lock and suspend. Reminders use the portal.
+  # The window in front, the widget, the screen lock and suspend. KWin and Plasma run the
+  # scripts they are sent, so these two let the program act outside its sandbox.
+  # Reminders need no permission: notify-send uses the portal inside a Flatpak.
   - --talk-name=org.kde.KWin
   - --talk-name=org.kde.plasmashell
   - --talk-name=org.freedesktop.ScreenSaver
@@ -30,8 +32,11 @@ finish-args:
   - --filesystem=host-os:ro
   - --filesystem=xdg-data/applications:ro
   - --filesystem=xdg-data/icons:ro
+  # The entries and icons of other Flatpaks are links into the folders of their apps.
   - --filesystem=xdg-data/flatpak/exports:ro
+  - --filesystem=xdg-data/flatpak/app:ro
   - --filesystem=/var/lib/flatpak/exports:ro
+  - --filesystem=/var/lib/flatpak/app:ro
   - --filesystem=xdg-config/kdeglobals:ro
   - --filesystem=xdg-config/autostart:ro
 

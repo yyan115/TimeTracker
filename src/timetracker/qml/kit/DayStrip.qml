@@ -223,6 +223,8 @@ Item {
     }
 
     WheelHandler {
+        // A touchpad scrolls here as a mouse wheel does.
+        acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         acceptedModifiers: Qt.ControlModifier
         onWheel: function (event) {
             strip.zoom(event.angleDelta.y / Theme.appearance.wheelStep, event.x);
