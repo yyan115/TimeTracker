@@ -12,7 +12,7 @@ import time
 from PySide6.QtCore import (ClassInfo, Property, QAbstractListModel, QByteArray, QEvent, QModelIndex, QObject, Qt, QUrl,
                             QSize, Signal, Slot)
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QPainter, QPalette
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontInfo, QFontMetrics, QIcon, QPainter, QPalette
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickControls2 import QQuickStyle
@@ -95,6 +95,8 @@ class Appearance(QObject):
         super().__init__(parent)
         self.application = application
         self.base_font = QFont(application.font())
+        if self.base_font.pixelSize() > 0:  # A font given in pixels cannot be zoomed by its points.
+            self.base_font.setPointSizeF(QFontInfo(self.base_font).pointSizeF())
         self._wheel = 0
         self._wheel_held = False  # Whether a control under the pointer uses Ctrl + scroll itself.
         self._theme, self._zoom = "system", 1.0

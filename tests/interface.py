@@ -171,8 +171,40 @@ def reveal_excluded():
     scroll_to_end("excludedField")
 
 
-def entry_texts(start, end, app, title, duration, also):
-    """The strings a timeline entry displays. Times are shown to the minute, and other apps are not."""
+def type_into(name, value, submit=True):
+    """Replaces what a field holds by typing, and presses Enter unless told otherwise."""
+    click(name)
+    press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+    press(Qt.Key.Key_Backspace)
+    for character in value:
+        QTest.keyClick(window, character)
+    pump(0.2)
+    if submit:
+        press(Qt.Key.Key_Return)
+    pump(0.7)
+
+
+def choose(name, index):
+    """Opens a combo box and clicks one of its entries. Returns whether the box was found."""
+    scroll_into_view(name)
+    combo = find(name)
+    if combo is None:
+        return False
+    model = combo.property("model")
+    wanted = (model.toVariant() if hasattr(model, "toVariant") else model)[index]
+    click(combo)
+    pump(0.5)
+    entries = [i for i in items() if i.isVisible() and i.property("text") == wanted
+               and (i.objectName() == "option" or "MenuItem" in i.metaObject().className()
+                    or "ItemDelegate" in i.metaObject().className())]
+    assert entries, f"no entry {wanted!r} in the list of {name}"
+    click(entries[-1])
+    pump(1)
+    return True
+
+
+def entry_texts(start, end, app, title, duration):
+    """The strings a timeline entry displays. Times are shown to the minute."""
     return (f"{start[:5]} – {end[:5]}", app, without_app(title, app), duration)
 
 

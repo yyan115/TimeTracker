@@ -233,27 +233,31 @@ class Pointer:
     """Moves and clicks the pointer through KWin's input emulation."""
 
     LEFT = 0x110
+    # Requests of KWin's fake input protocol.
+    AUTHENTICATE, MOTION, BUTTON, AXIS, MOTION_ABSOLUTE, KEY = 0, 1, 2, 3, 9, 10
+    NOTCH = 15  # The distance of one step of the wheel.
+    FIXED = 256  # Coordinates are sent in 256ths.
 
     def __init__(self):
         self.connection = recorder.Connection()
         self.device, version = self.connection.bind("org_kde_kwin_fake_input", 4)
         assert version >= 3
-        self.connection.send(self.device, 0, recorder.string("e2e") + recorder.string("tests"))  # authenticate
+        self.connection.send(self.device, self.AUTHENTICATE, recorder.string("e2e") + recorder.string("tests"))
         self.connection.roundtrip()
 
     def move(self, x, y):
-        self.connection.send(self.device, 9, recorder.uint(int(x * 256), int(y * 256)))
+        self.connection.send(self.device, self.MOTION_ABSOLUTE, recorder.uint(int(x * self.FIXED), int(y * self.FIXED)))
         self.connection.roundtrip()
 
     def key(self, code):
         """Presses a key given by its Linux input event code."""
         for state in (1, 0):
-            self.connection.send(self.device, 10, recorder.uint(code, state))
+            self.connection.send(self.device, self.KEY, recorder.uint(code, state))
             self.connection.roundtrip()
             pump(0.1)
 
     def hold(self, code, down):
-        self.connection.send(self.device, 10, recorder.uint(code, 1 if down else 0))
+        self.connection.send(self.device, self.KEY, recorder.uint(code, 1 if down else 0))
         self.connection.roundtrip()
         pump(0.1)
 
@@ -266,20 +270,21 @@ class Pointer:
     def scroll(self, notches):
         """Turns the wheel. Positive notches scroll up."""
         for _ in range(abs(notches)):
-            value = int(-15 * 256 if notches > 0 else 15 * 256) & 0xFFFFFFFF
-            self.connection.send(self.device, 3, recorder.uint(0, value))
+            distance = self.NOTCH * self.FIXED
+            value = (-distance if notches > 0 else distance) & 0xFFFFFFFF
+            self.connection.send(self.device, self.AXIS, recorder.uint(0, value))
             self.connection.roundtrip()
             pump(0.15)
 
     def nudge(self):
-        self.connection.send(self.device, 1, recorder.uint(256, 256))  # relative motion
+        self.connection.send(self.device, self.MOTION, recorder.uint(self.FIXED, self.FIXED))
         self.connection.roundtrip()
 
     def click(self, x, y):
         self.move(x, y)
         pump(0.3)
         for state in (1, 0):
-            self.connection.send(self.device, 2, recorder.uint(self.LEFT, state))
+            self.connection.send(self.device, self.BUTTON, recorder.uint(self.LEFT, state))
             self.connection.roundtrip()
             pump(0.1)
 
@@ -293,15 +298,41 @@ def screenshot(name):
 
 # The window inside the test process
 
+def use_scheme(theme):
+    """Sets the desktop's color scheme, Breeze light or dark."""
+    home = Path(os.environ["XDG_CONFIG_HOME"])
+    home.mkdir(parents=True, exist_ok=True)
+    scheme = "BreezeDark" if theme == "dark" else "BreezeLight"
+    shutil.copy(f"/usr/share/color-schemes/{scheme}.colors", home / "kdeglobals")
+
+
+def start_plasma(log_name, screens):
+    """Starts Plasma and waits for a desktop on every screen. Returns its processes and whether they came."""
+    # Plasma creates desktops only for an activity.
+    activities = subprocess.Popen(["/usr/libexec/kactivitymanagerd"], stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL)
+    pump(4)
+    with open(OUT / log_name, "wb") as log:
+        shell = subprocess.Popen(["plasmashell", "--no-respawn"], stdout=log, stderr=subprocess.STDOUT)
+
+    def ready():
+        try:
+            return integration.plasma(
+                "print(desktops().filter(function (d) { return d.screen >= 0; }).length);") == str(screens)
+        except integration.IntegrationError:
+            return False
+
+    came = wait_for(ready, 90, 1)
+    pump(8)
+    return (shell, activities), came
+
+
 def window_application(theme="light"):
     """The application as the program makes it, in a Breeze scheme, and the list that
     collects what the window reports. Layout loops and script errors arrive as
     messages, not as failures.
     """
-    home = Path(os.environ["XDG_CONFIG_HOME"])
-    home.mkdir(parents=True, exist_ok=True)
-    scheme = "BreezeDark" if theme == "dark" else "BreezeLight"
-    shutil.copy(f"/usr/share/color-schemes/{scheme}.colors", home / "kdeglobals")
+    use_scheme(theme)
     created = gui.new_application()
     warnings = []
 

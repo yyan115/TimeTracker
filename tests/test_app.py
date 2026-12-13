@@ -1144,7 +1144,9 @@ class AppearanceTests(TemporaryHome):
 
         class Stub:
             def font(self):
-                return QFont()
+                font = QFont()
+                font.setPointSizeF(10)
+                return font
 
             def setFont(self, font):
                 pass

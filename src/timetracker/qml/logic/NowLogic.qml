@@ -13,7 +13,7 @@ DayLogic {
                            picture: emptyPicture })
 
     readonly property string state_: status.state || "stopped"
-    readonly property string stateLabel: status.stateLabel
+    readonly property string stateLabel: status.stateLabel || ""
     // "good", "warn" or "bad", for the color of the state mark.
     readonly property string stateKind: state_ === "recording" ? "good"
         : state_ === "error" || state_ === "stopped" ? "bad" : "warn"

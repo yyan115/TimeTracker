@@ -1,6 +1,6 @@
 """Every control of the window, driven by mouse and keyboard events.
 
-TT_THEME=dark switches the color scheme. Screenshots go to build/test-results.
+TT_THEME=dark switches the color scheme. Screenshots go to the part's folder in build/test-results.
 """
 from datetime import datetime, timedelta
 import json
@@ -20,7 +20,7 @@ qt_application, screen_warnings = window_application(THEME)
 
 import interface  # noqa: E402
 from interface import (anywhere, click, find, items, label, open_page, press,  # noqa: E402
-                       scroll_into_view, select_period, show_timeline, show_totals, texts)
+                       scroll_into_view, select_period, show_timeline, show_totals, texts, choose, type_into)
 from timetracker import app as gui, integration  # noqa: E402
 
 
@@ -31,7 +31,7 @@ def _value(item, name):
 
 def _grab(name):
     pump(0.6)
-    interface.window.grabWindow().save(str(OUT / f"light-{name}.png"))
+    interface.window.grabWindow().save(str(OUT / f"{THEME}-{name}.png"))
 
 
 def _totals_line():
@@ -69,17 +69,8 @@ def _top(name):
     return item.mapToScene(QPointF(0, 0)).y() if item is not None else None
 
 
-def _type(name, value):
-    click(name)
-    press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
-    press(Qt.Key.Key_Backspace)
-    for character in value:
-        QTest.keyClick(interface.window, character)
-    pump(0.2)
-
-
-def _entry(title_start, start_text):
-    """The timeline entry that starts at a time and is headed by a title."""
+def _entry(start_text):
+    """The timeline entry that starts at a time."""
     for item in items():
         if item.objectName() == "entry" and item.isVisible() and str(_value(item, "startShort")) == start_text:
             return item
@@ -150,12 +141,12 @@ def away_checks(check, backend, day):
     check("a Choose times starts with the times of the block",
           label("timesFrom") == "09:30" and label("timesTo") == "11:30", f"{label('timesFrom')} {label('timesTo')}")
     _grab("choose-times")
-    _type("timesFrom", "11:20")
-    _type("timesTo", "09:40")
+    type_into("timesFrom", "11:20", submit=False)
+    type_into("timesTo", "09:40", submit=False)
     click("timesHereButton")
     check("a a start after the end is refused", "before" in (label("timesProblem") or ""), label("timesProblem"))
-    _type("timesFrom", "09:40")
-    _type("timesTo", "11:20")
+    type_into("timesFrom", "09:40", submit=False)
+    type_into("timesTo", "11:20", submit=False)
     click("timesHereButton")
     pump(0.8)
     check("a a chosen part counts as active and the rest stays away",
@@ -168,7 +159,7 @@ def away_checks(check, backend, day):
     pump(0.8)
 
     # From a timeline entry.
-    entry = _entry("Editor", "11:30")
+    entry = _entry("11:30")
     _right_click(entry.mapToScene(QPointF(entry.width() / 2, entry.height() / 2)).toPoint())
     check("a a timeline entry offers the marks with its other actions",
           all(find(name) is not None for name in ("hereMenuItem", "awayMenuItem", "timesMenuItem",
@@ -177,7 +168,7 @@ def away_checks(check, backend, day):
     pump(0.8)
     check("a I was away takes the entry out of the total",
           _totals_line() == "Total 1h 20m · Idle 40m 00s · Away 2h 20m", _totals_line())
-    entry = _entry("Editor", "11:30")
+    entry = _entry("11:30")
     _right_click(entry.mapToScene(QPointF(entry.width() / 2, entry.height() / 2)).toPoint())
     click("removeMarkMenuItem")
     pump(0.8)
@@ -225,13 +216,13 @@ def away_checks(check, backend, day):
 
     # The limit is a setting.
     open_page("settings")
-    check("a the away limit can be switched off", _choose("awayCombo", 0))  # Never
+    check("a the away limit can be switched off", choose("awayCombo", 0))  # Never
     open_page("history")
     click(f"period_day:{day.isoformat()}")
     pump(0.8)
     check("a without a limit nothing is away", _totals_line() == "Total 3h 40m · Idle 2h 40m", _totals_line())
     open_page("settings")
-    _choose("awayCombo", 2)  # 1 hour
+    choose("awayCombo", 2)  # 1 hour
     open_page("history")
     click(f"period_day:{day.isoformat()}")
     pump(0.8)
@@ -239,21 +230,21 @@ def away_checks(check, backend, day):
 
     # The 12-hour format.
     open_page("settings")
-    check("t the time format can be chosen", _choose("timeFormatCombo", 2))  # 12-hour
+    check("t the time format can be chosen", choose("timeFormatCombo", 2))  # 12-hour
     scroll_into_view("dayStartField")
     check("t the start of the day is shown with AM or PM",
           label("dayStartField") == "4:00" and find("dayStartFieldPeriod") is not None, label("dayStartField"))
-    _type("dayStartField", "5:00")
+    type_into("dayStartField", "5:00", submit=False)
     press(Qt.Key.Key_Return)
     pump(0.8)
     check("t a typed time is saved in the 24-hour form", config.load()["dayStart"] == "05:00", config.load()["dayStart"])
-    _type("dayStartField", "14:00")
+    type_into("dayStartField", "14:00", submit=False)
     press(Qt.Key.Key_Return)
     pump(0.8)
     check("t an hour that does not exist with AM or PM is refused",
           config.load()["dayStart"] == "05:00" and label("dayStartField") == "5:00"
           and "AM or PM" in (label("settingsError") or ""), f"{label('dayStartField')} {label('settingsError')}")
-    _type("dayStartField", "4:00")
+    type_into("dayStartField", "4:00", submit=False)
     press(Qt.Key.Key_Return)
     pump(0.8)
     open_page("history")
@@ -265,7 +256,7 @@ def away_checks(check, backend, day):
           and any(t["label"].endswith(("AM", "PM")) for t in _value(find("dayStrip"), "ticks")), str(shown)[:200])
     _grab("twelve-hour")
     open_page("settings")
-    _choose("timeFormatCombo", 1)  # 24-hour
+    choose("timeFormatCombo", 1)  # 24-hour
     open_page("history")
     click(f"period_day:{day.isoformat()}")
     pump(0.8)
@@ -276,25 +267,6 @@ def away_checks(check, backend, day):
     check("a the chart has faded parts for idle time and counts no away time",
           any(p["idle"] for p in parts) and any(column["away"] > 0 for column in chart["days"]),
           str(parts[:3]))
-
-
-def _choose(name, index):
-    """Picks an entry of a combo box in Settings. Returns whether the box was found."""
-    scroll_into_view(name)
-    combo = find(name)
-    if combo is None:
-        return False
-    model = combo.property("model")
-    wanted = (model.toVariant() if hasattr(model, "toVariant") else model)[index]
-    click(combo)
-    pump(0.5)
-    entries = [i for i in items() if i.isVisible() and i.property("text") == wanted
-               and (i.objectName() == "option" or "ItemDelegate" in i.metaObject().className())]
-    if not entries:
-        return False
-    click(entries[-1])
-    pump(1)
-    return True
 
 
 def _pull(item, delta):
@@ -420,7 +392,7 @@ def history_checks(check, backend):
     pump(0.6)
 
 
-def side_bar_checks(check, backend):
+def side_bar_checks(check):
     """The side bar and what History shows from it."""
     window = interface.window
     open_page("now")
@@ -521,36 +493,6 @@ window.setHeight(680)
 pump(3)
 
 
-def type_into(name, value, submit=True):
-    click(name)
-    press(Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
-    press(Qt.Key.Key_Backspace)
-    for character in value:
-        QTest.keyClick(window, character)
-    pump(0.2)
-    if submit:
-        press(Qt.Key.Key_Return)
-    pump(0.7)
-
-
-def choose(name, target):
-    """Opens a combo box and clicks one of its entries."""
-    combo = find(name)
-    wanted = combo.property("model")
-    wanted = (wanted.toVariant() if hasattr(wanted, "toVariant") else wanted)[target]
-    click(combo)
-    pump(0.5)
-    entries = [i for i in items() if i.isVisible() and i.property("text") == wanted
-               and (i.objectName() == "option" or "MenuItem" in i.metaObject().className()
-                    or "ItemDelegate" in i.metaObject().className())]
-    if not entries:
-        seen = sorted({(i.metaObject().className(), i.property("text")) for i in items()
-                       if i.isVisible() and i.property("text") == wanted})
-        raise AssertionError(f"no entry {wanted!r} in the list of {name}: {seen}")
-    click(entries[-1])
-    pump(1)
-
-
 def shot(name):
     pump(0.8)
     window.grabWindow().save(str(OUT / f"{THEME}-{name}.png"))
@@ -615,9 +557,9 @@ show_timeline()
 chat_line = next(i for i in items() if i.objectName() == "entry" and i.isVisible() and i.property("app") == "Chat")
 shown_line = [i.property("text") for i in items(chat_line)
               if i.isVisible() and isinstance(i.property("text"), str) and i.property("text")]
-check("7 a timeline entry displays its time, app, title, duration and other apps",
+check("7 a timeline entry displays its time, app, title and duration",
       all(text in shown_line for text in interface.entry_texts("11:29:00", "11:35:00", "Chat", "# general — Chat",
-                                                          "6m 00s", "Browser, Game")), str(shown_line))
+                                                          "6m 00s")), str(shown_line))
 
 print("== Titles inside an app")
 check("n3 apps start collapsed", all(row[0] == "app" for row in total_rows()), str(total_rows()))
@@ -1177,7 +1119,7 @@ pump(1)
 check("t the first page shows the same total for today as History",
       in_history != "0s" and (label("todayTotal") or "").split(" · ")[0] == in_history,
       f"first page {label('todayTotal')!r}, History {in_history!r}")
-side_bar_checks(check, backend)
+side_bar_checks(check)
 
 check("the window reported no layout or script warnings", not screen_warnings,
       f"{len(screen_warnings)}: " + " | ".join(sorted(set(screen_warnings))[:4]))

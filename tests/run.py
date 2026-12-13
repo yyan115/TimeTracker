@@ -6,7 +6,7 @@
 
 Each scenario runs inside a private, hidden KDE desktop. A virtual KWin gets its own
 session bus, runtime directory and home folder, so nothing in the real session is read
-or changed. Logs and screenshots are written to build/test-results.
+or changed. Logs and screenshots of each part are written to build/test-results/PART.
 """
 import contextlib
 import os
@@ -84,8 +84,13 @@ def clean_up(base):
 
 
 def run_scenario(name, scenario):
-    """Runs one scenario in its own desktop. Returns its exit code and output."""
-    log = LOGS / f"{name}.log"
+    """Runs one scenario in its own desktop, writing to its own emptied folder.
+    Returns its exit code and output.
+    """
+    out = LOGS / name
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    log = out / "scenario.log"
     base = Path(tempfile.mkdtemp(prefix="time-tracker-test-"))
     for folder in ("home", "run", "tmp"):
         (base / folder).mkdir(mode=0o700)
@@ -103,7 +108,7 @@ def run_scenario(name, scenario):
         XDG_CURRENT_DESKTOP="KDE", XDG_SESSION_TYPE="wayland", KDE_FULL_SESSION="true", KDE_SESSION_VERSION="6",
         XDG_MENU_PREFIX="plasma-",
         KWIN_WAYLAND_NO_PERMISSION_CHECKS="1", KWIN_SCREENSHOT_NO_PERMISSION_CHECKS="1",
-        PYTHONDONTWRITEBYTECODE="1", TT_ROOT=str(ROOT), TT_OUT=str(LOGS), TT_BASE=str(base),
+        PYTHONDONTWRITEBYTECODE="1", TT_ROOT=str(ROOT), TT_OUT=str(out), TT_BASE=str(base),
         # The 24-hour format, whatever the desktop of the person running the tests uses.
         LC_TIME="C",
     )
@@ -155,7 +160,7 @@ def run_scenario(name, scenario):
         clean_up(base)
         shutil.rmtree(base, ignore_errors=True)
         signal.signal(signal.SIGTERM, previous)
-    return code, log.read_text()
+    return code, log.read_text() if log.exists() else ""
 
 
 def run_unit_tests():
@@ -180,20 +185,19 @@ def main(names):
     if unknown:
         print(f"Unknown: {' '.join(unknown)}. Parts: unit {' '.join(SCENARIOS)} {' '.join(EXTRA)}", file=sys.stderr)
         return 2
-    if subprocess.run([str(ROOT / "build.sh")], capture_output=True, check=False).returncode:
-        print("FAIL  build")
+    built = subprocess.run([str(ROOT / "build.sh")], capture_output=True, text=True, check=False)
+    if built.returncode:
+        print("FAIL  build", built.stderr[-2000:], sep="\n")
         return 1
-    LOGS.mkdir(parents=True, exist_ok=True)
     good = True
     for name in names or ("unit", *SCENARIOS):
         if name == "unit":
             good &= report(name, *run_unit_tests())
             continue
-        (LOGS / f"{name}.log").unlink(missing_ok=True)
         scenario = SCENARIOS.get(name) or EXTRA[name]
         good &= report(name, *run_scenario(name, scenario))
-        text = (LOGS / f"{name}.log").read_text()
-        noise = sorted({line.strip() for line in text.splitlines() if NOISE.search(line)})
+        noise = sorted({line.strip() for log in (LOGS / name).glob("*.log")
+                        for line in log.read_text(errors="replace").splitlines() if NOISE.search(line)})
         if noise:
             print(f"FAIL  {name}: errors or warnings in the log", *noise[:10], sep="\n")
             good = False

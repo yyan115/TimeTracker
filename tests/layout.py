@@ -187,7 +187,7 @@ def check_texts(width, height):
     return problems
 
 
-def check_controls(width, height):
+def check_controls(width):
     problems = []
     boxes = []
     for item in visible_items():
@@ -305,7 +305,7 @@ def check_lists(unit):
 
 def audit(window, groups=(), contrast=True, popups_only=False, unit=19):
     width, height = window.width(), window.height()
-    problems = check_texts(width, height) + check_controls(width, height) + check_alignment(groups) + check_lists(unit)
+    problems = check_texts(width, height) + check_controls(width) + check_alignment(groups) + check_lists(unit)
     if contrast:
         problems += check_contrast(window.grabWindow(), width, popups_only)
     return sorted(set(problems))
@@ -316,8 +316,6 @@ def audit(window, groups=(), contrast=True, popups_only=False, unit=19):
 # The window of the program, a large screen, a wide one, a tall one, and the smallest window.
 SIZES = ((960, 680), (1920, 1080), (3440, 1440), (1080, 1920), (720, 480))
 ZOOMS = tuple(float(z) for z in os.environ.get("TT_ZOOMS", "1.0,1.5,2.0").split(","))
-SHOTS = OUT / "layout"
-SHOTS.mkdir(exist_ok=True)
 
 os.environ["APPIMAGE"] = str(APPIMAGE)
 install_appimage()
@@ -329,10 +327,10 @@ desktop.write(base, desktop.today_rows(base, time.time()))
 set_settings(reminders=[{"match": "Space Quest", "minutes": 45}, {"match": desktop.LONG_TITLE, "minutes": 1440}],
              excluded=["Private Browsing", "Steam", desktop.LONG_TITLE, "diary"])
 
-windows = [TestWindow("desktop.kate", "budget.py — household — Kate"),
-           TestWindow("desktop.firefox", desktop.LONG_TITLE),
-           TestWindow("desktop.chat", "# study-group — Chat"),
-           TestWindow("desktop.game", "Space Quest, level 12")]
+windows = [TestWindow("sample.kate", "budget.py — household — Kate"),
+           TestWindow("sample.firefox", desktop.LONG_TITLE),
+           TestWindow("sample.chat", "# study-group — Chat"),
+           TestWindow("sample.game", "Space Quest, level 12")]
 start_recorder()
 activate("budget.py")
 pump(5)
@@ -427,7 +425,7 @@ for theme in os.environ.get("TT_THEMES", "light,dark").split(","):
                     if problem not in found:
                         print(f"    new: {problem}  [{where}]", flush=True)
                 if zoom == 1.0 or width == 960:
-                    window.grabWindow().save(str(SHOTS / f"{theme}-{width}x{height}-{int(zoom * 100)}-{name}.png"))
+                    window.grabWindow().save(str(OUT / f"{theme}-{width}x{height}-{int(zoom * 100)}-{name}.png"))
                 for problem in problems:
                     found.setdefault(problem, []).append(where)
                 interface.close_extras()

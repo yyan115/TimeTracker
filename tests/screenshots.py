@@ -17,7 +17,7 @@ import interface  # noqa: E402
 from timetracker import app as gui, store  # noqa: E402
 
 WIDTH, HEIGHT = 1000, 720
-target = OUT / "screenshots"
+target = OUT
 target.mkdir(exist_ok=True)
 os.environ["APPIMAGE"] = str(APPIMAGE)
 install_appimage()
@@ -34,10 +34,10 @@ store.add_mark(config.data_dir(), lunch.start + 20 * 60, lunch.start + 50 * 60, 
 
 set_settings(reminders=[{"match": "Space Quest", "minutes": 45}, {"match": "YouTube", "minutes": 30}],
              excluded=["Private Browsing", "Steam", "diary"])
-windows = [TestWindow("desktop.kate", "budget.py — household — Kate"),
-           TestWindow("desktop.firefox", "Python documentation — Mozilla Firefox"),
-           TestWindow("desktop.chat", "# study-group — Chat"),
-           TestWindow("desktop.game", "Space Quest, level 12")]
+windows = [TestWindow("sample.kate", "budget.py — household — Kate"),
+           TestWindow("sample.firefox", "Python documentation — Mozilla Firefox"),
+           TestWindow("sample.chat", "# study-group — Chat"),
+           TestWindow("sample.game", "Space Quest, level 12")]
 start_recorder()
 activate("budget.py")
 pump(4)

@@ -14,15 +14,13 @@ import subprocess
 import sys
 
 THEME = os.environ.get("TT_THEME", "light")
-config_home = Path(os.environ["XDG_CONFIG_HOME"])
-config_home.mkdir(parents=True, exist_ok=True)
-scheme = "BreezeDark" if THEME == "dark" else "BreezeLight"
-shutil.copy(f"/usr/share/color-schemes/{scheme}.colors", config_home / "kdeglobals")
-
 from desktop import (APPIMAGE, OUT, ROOT, Pointer, TestWindow, activate, check, close_window, config,  # noqa: E402
                      desktop_entry, finish, install_appimage, kwin, pump, run_appimage, screenshot, set_settings,
-                     start_recorder, status, stop_recorder, store, today, wait_for, window_with, windows)
+                     start_plasma, start_recorder, status, stop_recorder, store, today, use_scheme, wait_for,
+                     window_with, windows)
 from timetracker import integration  # noqa: E402
+
+use_scheme(THEME)
 
 
 def switches():
@@ -31,23 +29,8 @@ def switches():
     desktop_entry("test.editor", "Editor")
     desktop_entry("test.game", "Game")
 
-    # Plasma creates desktops only for an activity.
-    activity_service = subprocess.Popen(["/usr/libexec/kactivitymanagerd"], stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL)
-    pump(4)
-    shell = subprocess.Popen(["plasmashell", "--no-respawn"], stdout=open(OUT / "plasmashell.log", "wb"),
-                             stderr=subprocess.STDOUT)
-
-
-    def shell_ready():
-        try:
-            return integration.plasma("print(desktops().filter(function (d) { return d.screen >= 0; }).length);") == "3"
-        except integration.IntegrationError:
-            return False
-
-
-    check("a Plasma desktop with three screens is running", wait_for(shell_ready, 90, 1))
-    pump(8)
+    (shell, activity_service), ready = start_plasma("plasmashell.log", screens=3)
+    check("a Plasma desktop with three screens is running", ready)
     screens = json.loads(integration.plasma(
         "var all = []; desktops().forEach(function (d) { if (d.screen >= 0) { var g = screenGeometry(d.screen); "
         "all.push({screen: d.screen, x: g.x, y: g.y, width: g.width, height: g.height}); } }); print(JSON.stringify(all));"))
@@ -255,23 +238,8 @@ def replaced():
     screen.write_text(text.replace('text: "Time Tracker"', 'text: "Time Tracker changed"'))
     changed = programs / "squashfs-root/AppRun"
 
-    activity_service = subprocess.Popen(["/usr/libexec/kactivitymanagerd"], stdout=subprocess.DEVNULL,
-                                        stderr=subprocess.DEVNULL)
-    pump(4)
-    shell = subprocess.Popen(["plasmashell", "--no-respawn"], stdout=open(OUT / "plasmashell-cache.log", "wb"),
-                             stderr=subprocess.STDOUT)
-
-
-    def ready():
-        try:
-            return integration.plasma("print(desktops().filter(function (d) { return d.screen >= 0; }).length);") == "3"
-        except integration.IntegrationError:
-            return False
-
-
-    check("a Plasma desktop is running", wait_for(ready, 90, 1))
-    pump(8)
-
+    (shell, activity_service), ready = start_plasma("plasmashell.log", screens=3)
+    check("a Plasma desktop is running", ready)
 
     def widget_picture(name):
         where = json.loads(integration.plasma(

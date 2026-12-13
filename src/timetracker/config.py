@@ -191,9 +191,10 @@ def _damaged():
 
 def load():
     """The settings. A damaged file is marked, because the titles it excluded are not known."""
-    if _damaged():
+    saved = _read(settings_file())
+    if not isinstance(saved, dict) and settings_file().exists():
         return {**defaults(), "damaged": True}
-    return sanitize(_read(settings_file()))
+    return sanitize(saved)
 
 
 def save(settings):

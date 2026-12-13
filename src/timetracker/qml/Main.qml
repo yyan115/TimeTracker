@@ -56,6 +56,7 @@ ApplicationWindow {
     function showPage(name) {
         page = name;
         if (name === "now") {
+            nowLogic.message = "";
             nowLogic.refreshStatus();
             nowLogic.refreshWindows();
             nowLogic.refreshToday();

@@ -86,7 +86,8 @@ for library in "$QT"/lib/libQt6*.so.6; do
 done
 # The parts of Python that a window and a recorder never use.
 rm -rf "$PYTHON"/lib/{itcl*,tcl*,tk*,thread*,libtcl*,pkgconfig,libncursesw*} "$PYTHON"/include "$PYTHON"/share
-rm -rf "$PYTHON/lib/python$PYTHON_VERSION"/{ensurepip,idlelib,tkinter,turtledemo,test} "$PYTHON"/bin/{pip,idle,pydoc}*
+rm -rf "$PYTHON/lib/python$PYTHON_VERSION"/{ensurepip,idlelib,tkinter,turtledemo,test}
+rm -f "$PYTHON"/bin/{pip,idle,pydoc,pyside6-}* "$PYTHON"/bin/*-config
 find "$APPDIR" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 cp -r src/main.py src/timetracker "$APPDIR/usr/lib/time-tracker/"
