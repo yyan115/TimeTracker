@@ -16,7 +16,6 @@ from . import config, store
 # Active, idle and away
 
 ACTIVE, IDLE, AWAY = "active", "idle", "away"
-DEFAULT_AWAY_SECONDS = 3600
 MINUTE_SECONDS = 60
 HOUR_SECONDS = 60 * MINUTE_SECONDS
 # Records that start no further than this after the previous one ended follow each other.
@@ -85,7 +84,7 @@ def _with_marks(row, state, marks):
 def classify(rows, away_seconds, marks=(), before=(), after=()):
     """The records as pieces with a state.
 
-    `before` and `after` are the records of the neighbouring days. They only
+    `before` and `after` are the records of the neighboring days. They only
     lengthen a run that crosses the start or the end of the day.
     """
     rows = [row for row in rows if row.seconds > 0]
@@ -132,7 +131,7 @@ def credited(pieces):
 AWAY_LABEL = "Away"
 
 # Parsed rows of day files, so that a file is read again only after it changed.
-# Past days never change, and the window asks for them often.
+# Past days change rarely, and the window asks for them often.
 CACHED_DAYS = 100
 _cache = {}
 
@@ -157,9 +156,9 @@ def read_day(root, day):
 def format_duration(seconds):
     seconds = int(seconds)
     if seconds >= HOUR_SECONDS:
-        return f"{seconds // 3600}h {seconds % 3600 // 60:02d}m"
+        return f"{seconds // HOUR_SECONDS}h {seconds % HOUR_SECONDS // MINUTE_SECONDS:02d}m"
     if seconds >= MINUTE_SECONDS:
-        return f"{seconds // 60}m {seconds % 60:02d}s"
+        return f"{seconds // MINUTE_SECONDS}m {seconds % MINUTE_SECONDS:02d}s"
     return f"{seconds}s"
 
 
@@ -238,7 +237,7 @@ def matches(row, needle):
 class View:
     """What decides the state of a record: the away limit and the marks."""
 
-    def __init__(self, away_seconds=DEFAULT_AWAY_SECONDS, marks=()):
+    def __init__(self, away_seconds=config.DEFAULT_AWAY_SECONDS, marks=()):
         self.away_seconds = away_seconds
         self.marks = list(marks)
 
@@ -312,7 +311,7 @@ def segments(rows, day_begins):
         app = AWAY_LABEL if state == AWAY else row.app
         previous = result[-1] if result else None
         if (previous and previous["app"] == app and previous["state"] == state
-                and 0 <= at - previous["at"] - previous["seconds"] <= 1):
+                and 0 <= at - previous["at"] - previous["seconds"] <= store.ADJACENT_SECONDS):
             previous["seconds"] = at + row.seconds - previous["at"]
         elif row.seconds > 0:
             result.append({"at": at, "seconds": row.seconds, "app": app, "state": state,
@@ -402,7 +401,7 @@ def expired_days(root, today, keep_days):
 # Apps and titles offered for exclusions and reminders
 
 CHOICE_DAYS = 30
-NAMED_APPS = 3  # A deletion question names this many apps and counts the others.
+NAMED_APPS = 3  # The text of a match names this many apps and counts the others.
 MAX_APPS = 8
 MAX_TITLES = 30
 

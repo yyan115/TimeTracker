@@ -4,8 +4,11 @@ import QtQuick.Templates as T
 T.ScrollBar {
     id: control
 
-    implicitWidth: orientation === Qt.Vertical ? Math.round(Theme.unit * 0.6) : 100
-    implicitHeight: orientation === Qt.Horizontal ? Math.round(Theme.unit * 0.6) : 100
+    // The length is set by what the bar belongs to.
+    readonly property int length: 100
+
+    implicitWidth: orientation === Qt.Vertical ? Theme.dot : length
+    implicitHeight: orientation === Qt.Horizontal ? Theme.dot : length
     padding: 2
     visible: policy !== T.ScrollBar.AlwaysOff && size < 1.0
     minimumSize: 0.08

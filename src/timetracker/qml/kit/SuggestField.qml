@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Templates as T
@@ -7,29 +8,42 @@ import QtQuick.Templates as T
 Item {
     id: field
 
+    // Gives the choices for what is typed, with its function `suggest`.
+    required property var logic
     property string key: ""
     property alias text: input.text
     property string placeholder: ""
+    property alias maximumLength: input.maximumLength
     signal accepted()
     property var choices: []
     // What the typed word matches, shown above the choices.
     property string hint: ""
     readonly property int unit: Theme.unit
+    readonly property int usualWidth: unit * 18
+    readonly property int widestList: unit * 22
+    readonly property int tallestList: unit * 12
+    readonly property int kindWidth: Math.round(unit * 2.6)
+    readonly property int choiceHeight: Math.round(unit * 1.8)
+    // The list keeps this far from the field and the edges of the window.
+    readonly property int edge: 6
+    // The window's size, which the attached property gives to the field itself.
+    readonly property real windowWidth: Window.width
+    readonly property real windowHeight: Window.height
 
     objectName: key
-    implicitWidth: unit * 18
+    implicitWidth: usualWidth
     implicitHeight: input.implicitHeight
 
     function show() {
-        choices = backend.suggest(input.text);
+        choices = logic.suggest(input.text);
         list.currentIndex = -1;
         if (choices.length > 0) {
             // Below the field if there is room, otherwise above it, so that the
             // list never covers what is being typed. It is cut to the room there is.
-            var top = field.mapToItem(null, 0, 0).y;
-            var under = field.Window.height - top - field.height - 6;
-            popup.above = popup.wanted > under && top - 6 > under;
-            popup.room = popup.above ? top - 6 : under;
+            let top = field.mapToItem(null, 0, 0).y;
+            let under = field.windowHeight - top - field.height - field.edge;
+            popup.above = popup.wanted > under && top - field.edge > under;
+            popup.room = popup.above ? top - field.edge : under;
             popup.open();
         } else {
             popup.close();
@@ -47,7 +61,7 @@ Item {
         objectName: field.key + "Input"
         anchors.fill: parent
         placeholderText: field.placeholder
-        rightPadding: open.width + 4
+        rightPadding: open.width + Theme.inset
         onTextEdited: field.show()
         onAccepted: {
             popup.close();
@@ -107,14 +121,15 @@ Item {
     T.Popup {
         id: popup
         property bool above: false
-        property real room: 10000
-        readonly property int rowHeight: Math.round(field.unit * 1.8)
+        property real room: Number.MAX_VALUE
+        readonly property int rowHeight: field.choiceHeight
         objectName: field.key + "Popup"
         y: above ? -height : field.height
-        width: Math.min(Math.max(field.width, field.unit * 22), field.Window.width - field.mapToItem(null, 0, 0).x - 8)
+        width: Math.min(Math.max(field.width, field.widestList),
+                        field.windowWidth - field.mapToItem(null, 0, 0).x - field.edge)
         // Computed from the number of choices, so it is known before opening.
-        readonly property real wanted: Math.min(field.choices.length * rowHeight, field.unit * 12)
-                                       + (hintLabel.visible ? hintLabel.implicitHeight : 0) + 2
+        readonly property real wanted: Math.min(field.choices.length * rowHeight, field.tallestList)
+                                       + (hintLabel.visible ? hintLabel.implicitHeight : 0) + padding * 2
         height: Math.min(wanted, room)
         padding: 1
         // Focus stays in the text field, so typing continues.
@@ -132,7 +147,7 @@ Item {
             property bool elidable: true
             anchors { left: parent.left; right: parent.right; top: parent.top }
             visible: field.hint !== ""
-            padding: Math.round(field.unit * 0.45)
+            padding: Theme.smallGap
             text: field.hint
             elide: Text.ElideRight
             color: Theme.muted
@@ -169,8 +184,8 @@ Item {
                 contentItem: RowLayout {
                     spacing: Theme.gap
                     KText {
-                        Layout.preferredWidth: field.unit * 2.6
-                        Layout.leftMargin: Math.round(field.unit * 0.45)
+                        Layout.preferredWidth: field.kindWidth
+                        Layout.leftMargin: Theme.smallGap
                         text: choice.modelData.kind
                         color: Theme.muted
                     }

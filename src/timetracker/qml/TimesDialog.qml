@@ -19,9 +19,9 @@ KDialog {
     function openFor(from, until) {
         start = from;
         end = until;
-        var first = backend.timeField(from);
-        var last = backend.timeField(until);
-        var twelve = first.period !== "";
+        let first = logic.timeField(from);
+        let last = logic.timeField(until);
+        let twelve = first.period !== "";
         fromField.twelve = twelve;
         toField.twelve = twelve;
         fromDate = first.date;
@@ -35,12 +35,12 @@ KDialog {
     }
 
     function twentyFour(parts) {
-        return backend.parseTime(parts.text, parts.period);
+        return logic.parseTime(parts.text, parts.period);
     }
 
     function apply(kind) {
-        var first = backend.momentNear(start, fromDate, fromField.text, fromField.shownPeriod);
-        var last = backend.momentNear(end, toDate, toField.text, toField.shownPeriod);
+        let first = logic.momentNear(start, fromDate, fromField.text, fromField.shownPeriod);
+        let last = logic.momentNear(end, toDate, toField.text, toField.shownPeriod);
         if (first < 0 || last < 0) {
             problem.text = "Enter both times.";
             return;
@@ -71,11 +71,11 @@ KDialog {
         rowSpacing: Theme.gap
 
         KText { text: "From" }
-        TimeField { id: fromField; fieldName: "timesFrom" }
+        TimeField { id: fromField; fieldName: "timesFrom"; logic: dialog.logic }
         KText { text: dialog.twoDays ? dialog.fromDay : ""; color: Theme.muted; Layout.fillWidth: true }
 
         KText { text: "To" }
-        TimeField { id: toField; fieldName: "timesTo" }
+        TimeField { id: toField; fieldName: "timesTo"; logic: dialog.logic }
         KText { text: dialog.twoDays ? dialog.toDay : ""; color: Theme.muted; Layout.fillWidth: true }
     }
     KText {

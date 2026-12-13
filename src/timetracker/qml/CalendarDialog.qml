@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Templates as T
@@ -8,11 +9,17 @@ KDialog {
     id: dialog
     objectName: "rangeDialog"
 
+    required property var logic
+
     signal chosen(string key, string label)
 
     readonly property var monthNames: ["January", "February", "March", "April", "May", "June", "July",
                                        "August", "September", "October", "November", "December"]
     readonly property int cell: Math.round(Theme.unit * 2.2)
+    readonly property int dayNameHeight: Math.round(Theme.unit * 1.4)
+    readonly property int calendarWidth: Theme.unit * 31
+    readonly property int daysPerWeek: 7
+    readonly property int weeksShown: 6
     // Dates are written as YYYY-MM-DD, so that they compare as text.
     property string today: ""
     property string first: ""
@@ -27,29 +34,29 @@ KDialog {
 
     // Noon, so that a change of the clock never moves a date to its neighbor.
     function dateOf(text) {
-        var parts = text.split("-");
+        let parts = text.split("-");
         return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12);
     }
 
     function daysBefore(count) {
-        var date = dateOf(today);
+        let date = dateOf(today);
         date.setDate(date.getDate() - count);
         return written(date);
     }
 
     function label(text) {
-        var date = dateOf(text);
+        let date = dateOf(text);
         return date.getDate() + " " + monthNames[date.getMonth()].substring(0, 3) + " " + date.getFullYear();
     }
 
     function showMonth(text) {
-        var date = dateOf(text);
+        let date = dateOf(text);
         shownYear = date.getFullYear();
         shownMonth = date.getMonth();
     }
 
     function turn(months) {
-        var date = new Date(shownYear, shownMonth + months, 1, 12);
+        let date = new Date(shownYear, shownMonth + months, 1, 12);
         shownYear = date.getFullYear();
         shownMonth = date.getMonth();
     }
@@ -72,11 +79,11 @@ KDialog {
         }
     }
 
-    // The date in one of the 42 cells of the shown month, or "" outside it.
+    // The date in one of the cells of the shown month, or "" outside it.
     function dayAt(index) {
-        var start = new Date(shownYear, shownMonth, 1, 12);
-        var offset = (start.getDay() + 6) % 7;  // Weeks start on Monday.
-        var date = new Date(shownYear, shownMonth, index - offset + 1, 12);
+        let start = new Date(shownYear, shownMonth, 1, 12);
+        let offset = (start.getDay() + daysPerWeek - 1) % daysPerWeek;  // Weeks start on Monday.
+        let date = new Date(shownYear, shownMonth, index - offset + 1, 12);
         return date.getMonth() === shownMonth ? written(date) : "";
     }
 
@@ -86,10 +93,10 @@ KDialog {
     cancelName: "cancelRangeButton"
     destructive: false
     checksInput: true
-    width: Math.min(Theme.unit * 31, parent ? parent.width * 0.95 : 600)
+    width: parent ? Math.min(calendarWidth, parent.width - Theme.pad * 2) : calendarWidth
 
     onAboutToShow: {
-        var defaults = backend.rangeDefaults();
+        let defaults = logic.rangeDefaults();
         today = defaults.to;
         select(defaults.from, defaults.to);
     }
@@ -97,7 +104,7 @@ KDialog {
         if (first === "") {
             return;
         }
-        var result = backend.customRange(first, last || first);
+        let result = logic.customRange(first, last || first);
         if (result.ok) {
             accept();
             chosen(result.key, result.label);
@@ -112,12 +119,13 @@ KDialog {
             Layout.alignment: Qt.AlignTop
             spacing: 2
             Repeater {
+                // `from` and `to` count days back from today.
                 model: [
-                    { name: "quickToday", text: "Today", days: 0 },
-                    { name: "quickYesterday", text: "Yesterday", days: -1 },
-                    { name: "quickWeek", text: "Last 7 days", days: 6 },
-                    { name: "quickMonthLong", text: "Last 30 days", days: 29 },
-                    { name: "quickThisMonth", text: "This month", days: -2 }
+                    { name: "quickToday", text: "Today", from: 0, to: 0 },
+                    { name: "quickYesterday", text: "Yesterday", from: 1, to: 1 },
+                    { name: "quickWeek", text: "Last 7 days", from: 6, to: 0 },
+                    { name: "quickMonthLong", text: "Last 30 days", from: 29, to: 0 },
+                    { name: "quickThisMonth", text: "This month", monthStart: true, to: 0 }
                 ]
                 delegate: KButton {
                     required property var modelData
@@ -126,13 +134,9 @@ KDialog {
                     variant: "ghost"
                     text: modelData.text
                     onClicked: {
-                        if (modelData.days === -1) {
-                            dialog.select(dialog.daysBefore(1), dialog.daysBefore(1));
-                        } else if (modelData.days === -2) {
-                            dialog.select(dialog.today.substring(0, 8) + "01", dialog.today);
-                        } else {
-                            dialog.select(dialog.daysBefore(modelData.days), dialog.today);
-                        }
+                        let from = modelData.monthStart ? dialog.today.substring(0, 8) + "01"
+                                                        : dialog.daysBefore(modelData.from);
+                        dialog.select(from, dialog.daysBefore(modelData.to));
                     }
                 }
             }
@@ -172,28 +176,28 @@ KDialog {
                     text: "Next month"
                     display: T.AbstractButton.IconOnly
                     // Days after today have no records.
-                    enabled: dialog.dayAt(20) !== "" && dialog.dayAt(20).substring(0, 7) < dialog.today.substring(0, 7)
+                    enabled: dialog.written(new Date(dialog.shownYear, dialog.shownMonth + 1, 1, 12)) <= dialog.today
                     onClicked: dialog.turn(1)
                 }
             }
 
             // Always six weeks, so that the dialog keeps its height from month to month.
             Grid {
-                columns: 7
+                columns: dialog.daysPerWeek
                 Repeater {
                     model: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"]
                     delegate: KText {
                         required property string modelData
                         width: dialog.cell
-                        height: Math.round(Theme.unit * 1.4)
+                        height: dialog.dayNameHeight
                         horizontalAlignment: Text.AlignHCenter
                         text: modelData
                         color: Theme.muted
-                        font.pointSize: Theme.size * 0.9
+                        font.pointSize: Theme.smallText
                     }
                 }
                 Repeater {
-                    model: 42
+                    model: dialog.daysPerWeek * dialog.weeksShown
                     delegate: T.AbstractButton {
                         id: day
                         required property int index
@@ -223,7 +227,7 @@ KDialog {
                             verticalAlignment: Text.AlignVCenter
                             text: day.text
                             color: day.end ? Theme.accentText : Theme.text
-                            opacity: day.enabled ? 1 : 0.35
+                            opacity: day.enabled ? 1 : Theme.disabledOpacity
                         }
                     }
                 }

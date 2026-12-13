@@ -10,6 +10,7 @@ import re
 import time
 
 from . import APP_NAME, DESKTOP_ID, config
+from .engine import DESKTOP
 
 # Names
 
@@ -47,6 +48,11 @@ def read_desktop_entry(path):
     except OSError:
         pass
     return keys
+
+
+def clean_name(name):
+    """A name as it is saved: without commas, which separate the other open apps."""
+    return " ".join(name.replace(",", " ").split())
 
 
 def desktop_entries(directories):
@@ -96,7 +102,7 @@ class AppNames:
             found = self._find(identifiers)
         if not found:
             found = self._fallback(resource_class or desktop_file, title)
-        return " ".join(found.replace(",", " ").split()) or "Unknown"
+        return clean_name(found) or "Unknown"
 
     @staticmethod
     def _fallback(identifier, title):
@@ -128,8 +134,7 @@ class AppIcons:
         for path, keys in desktop_entries(self.directories):
             name, icon = keys.get("Name"), keys.get("Icon")
             if name and icon and path.stem != DESKTOP_ID:
-                # Stored names have commas removed, as AppNames.name does.
-                icons.setdefault(" ".join(name.replace(",", " ").split()), icon)
+                icons.setdefault(clean_name(name), icon)  # As the records name the app.
         self._icons = icons
         self._scanned = time.monotonic()
 
@@ -144,7 +149,7 @@ class AppIcons:
 
 SLOTS = 8
 # The bare desktop is not an app and stays gray.
-NEUTRAL = ("Desktop",)
+NEUTRAL = (DESKTOP,)
 
 
 def assign_colors(previous, ranked, slots=SLOTS):

@@ -8,28 +8,52 @@ import "logic"
 ApplicationWindow {
     id: window
     objectName: "window"
-    width: 960
-    height: 680
-    // Wide enough for the side bar and a page at the text size in use, and never wider than the screen.
-    minimumWidth: Math.min(Math.round(Theme.unit * 50), Screen.desktopAvailableWidth)
-    // Never lower than the side bar needs, which grows with the text size.
-    minimumHeight: Math.max(480, side.minimumNeeded)
-    visible: true
-    title: Qt.application.displayName
-    color: Theme.page
-    font.pointSize: appearance.fontSize
 
+    // Given by the program when the window is made.
+    required property var backend
+    required property var appearance
+
+    // Wide enough for the side bar and a page at the text size in use, and never wider than the screen.
+    readonly property int smallestWidth: Math.min(Math.round(Theme.unit * 50), Screen.desktopAvailableWidth)
+    readonly property int smallestHeight: 480
+    // The state is read every second, and the day's totals every few seconds.
+    readonly property int refreshMilliseconds: 1000
+    readonly property int ticksPerDayRefresh: 5
     property string page: "now"
     property int ticks: 0
 
-    NowLogic { id: nowLogic }
-    HistoryLogic { id: historyLogic }
+    width: 960
+    height: 680
+    minimumWidth: smallestWidth
+    // Never lower than the side bar needs, which grows with the text size.
+    minimumHeight: Math.max(smallestHeight, side.minimumNeeded)
+    visible: true
+    title: Application.displayName
+    color: Theme.page
+    font.pointSize: appearance.fontSize
+
+    Binding {
+        target: Theme
+        property: "appearance"
+        value: window.appearance
+    }
+
+    NowLogic {
+        id: nowLogic
+        backend: window.backend
+    }
+    HistoryLogic {
+        id: historyLogic
+        backend: window.backend
+    }
     SettingsLogic {
         id: settingsLogic
+        backend: window.backend
+        appearance: window.appearance
         active: window.page === "settings" && window.visibility !== Window.Hidden
     }
 
-    function show(name) {
+    function showPage(name) {
         page = name;
         if (name === "now") {
             nowLogic.refreshStatus();
@@ -50,20 +74,18 @@ ApplicationWindow {
         if (page === "history") {
             historyLogic.select(key, label);
         } else {
-            historyLogic.periodKey = key;
-            historyLogic.periodLabel = label;
-            historyLogic.message = "";
-            show("history");
+            historyLogic.choose(key, label);
+            showPage("history");
         }
     }
 
     Component.onCompleted: {
         historyLogic.showPeriods();
-        show("now");
+        showPage("now");
     }
 
     Timer {
-        interval: 1000
+        interval: window.refreshMilliseconds
         running: window.visible
         repeat: true
         onTriggered: {
@@ -71,7 +93,7 @@ ApplicationWindow {
             nowLogic.refreshStatus();
             if (window.page === "now") {
                 nowLogic.refreshWindows();
-                if (window.ticks % 5 === 0) {
+                if (window.ticks % window.ticksPerDayRefresh === 0) {
                     nowLogic.refreshToday();
                 }
             }
@@ -85,13 +107,13 @@ ApplicationWindow {
         Rail {
             id: side
             // One width, whatever the size of the window.
-            Layout.preferredWidth: Math.round(Theme.unit * 11.5)
-            Layout.minimumWidth: Math.round(Theme.unit * 11.5)
+            Layout.preferredWidth: implicitWidth
+            Layout.minimumWidth: implicitWidth
             Layout.fillHeight: true
             page: window.page
             logic: nowLogic
             history: historyLogic
-            onChosen: function (name) { window.show(name); }
+            onChosen: function (name) { window.showPage(name); }
             onPeriodChosen: function (key, label) { window.showPeriod(key, label); }
         }
 
@@ -108,6 +130,7 @@ ApplicationWindow {
 
     CalendarDialog {
         id: rangeDialog
+        logic: historyLogic
         onChosen: function (key, label) { window.showPeriod(key, label); }
     }
 }

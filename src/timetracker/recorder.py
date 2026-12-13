@@ -1,4 +1,4 @@
-"""The background recorder, the only process that writes records.
+"""The background recorder, which writes the records while it runs.
 
 It gets the window list from a script in KWin and the idle time from Wayland, and it
 cannot open network connections.
@@ -19,7 +19,8 @@ import time
 from PySide6.QtCore import ClassInfo, QCoreApplication, QObject, QProcess, QSocketNotifier, QTimer, SLOT, Slot
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
-from . import APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, VERSION, config, history, integration, store
+from . import (APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, STATE_LABELS, VERSION, config, history,
+               integration, store)
 from .apps import AppNames
 from .engine import (DESKTOP, Engine, Window, due_reminders, is_excluded, reminder_key, reminder_message,
                      without_app)
@@ -30,6 +31,9 @@ from .engine import (DESKTOP, Engine, Window, due_reminders, is_excluded, remind
 DISPLAY = 1
 HEADER = 8  # A Wayland message starts with the object's number, then its size and opcode.
 INPUT_IDLE_VERSION = 2  # From this version the idle notifier can leave playing video out.
+# Requests of the idle notifier.
+GET_IDLE = 1
+GET_INPUT_IDLE = 2
 
 
 def string(value):
@@ -126,7 +130,7 @@ class IdleWatcher:
         if "ext_idle_notifier_v1" not in connection.globals or "wl_seat" not in connection.globals:
             raise ConnectionError("The compositor does not report input idle time.")
         self.seat, _ = connection.bind("wl_seat", 1)
-        self.notifier, self.version = connection.bind("ext_idle_notifier_v1", 2)
+        self.notifier, self.version = connection.bind("ext_idle_notifier_v1", INPUT_IDLE_VERSION)
         self.notification = None
         self.watch(seconds)
 
@@ -136,7 +140,7 @@ class IdleWatcher:
             connection.send(self.notification, 0)  # destroy
         self.notification = connection.new_id(self._event)
         # Version 2 measures input only, so a playing video does not hide idleness.
-        opcode = 2 if self.version >= INPUT_IDLE_VERSION else 1
+        opcode = GET_INPUT_IDLE if self.version >= INPUT_IDLE_VERSION else GET_IDLE
         connection.send(self.notifier, opcode, uint(self.notification, int(seconds * 1000), self.seat))
         connection.roundtrip()
 
@@ -186,7 +190,7 @@ def block_network():
         raise OSError("seccomp is unavailable")
     try:
         if library.seccomp_attr_set(context, FILTER_TSYNC, 1):
-            raise OSError("seccomp thread synchronisation is unavailable")
+            raise OSError("seccomp thread synchronization is unavailable")
         deny = ERRNO | errno.EPERM
         create = library.seccomp_syscall_resolve_name(b"socket")
         rules = [(CMP_EQ, family) for family in range(HIGHEST_FAMILY) if family != socket.AF_UNIX]
@@ -236,6 +240,10 @@ SCRIPT_RETRY_SECONDS = 2.0
 SCREEN_CHECK_SECONDS = 10.0
 IDLE_RETRY_SECONDS = 30.0
 STATUS_BURST_SECONDS = 0.5  # Changes closer together than this are reported once.
+# Added to the idle limit for how far back a row may still be revised.
+REACH_MARGIN_SECONDS = 120
+# How long the desktop's services are given to answer.
+DESKTOP_CALL_MILLISECONDS = 2000
 
 
 class Totals:
@@ -266,7 +274,7 @@ class Totals:
             entry = (piece.app, piece.title)
             entries[entry] = entries.get(entry, 0) + piece.seconds
 
-    def credit(self, day, view, current=None, now=0, reach=3600):
+    def credit(self, day, view, current=None, now=0, *, reach):
         """Seconds credited to each app, and to each (app, title), on a day.
 
         `reach` is how far back, in seconds, the recorder may still revise a row.
@@ -311,6 +319,24 @@ class Totals:
                     break
             self._previous = result
         return self._previous[1], self._previous[2]
+
+
+class DesktopEvents(QObject):
+    """Takes the desktop's signals. It is kept apart from the recorder, whose slots any
+    program of the session can call.
+    """
+
+    def __init__(self, recorder):
+        super().__init__(recorder)
+        self.recorder = recorder
+
+    @Slot(bool)
+    def screenLock(self, locked):
+        self.recorder.screen_locked(locked)
+
+    @Slot(bool)
+    def sleep(self, sleeping):
+        self.recorder.sleep_changed(sleeping)
 
 
 @ClassInfo(**{"D-Bus Interface": RECORDER_SERVICE})
@@ -358,12 +384,13 @@ class Recorder(QObject):
             raise RuntimeError("The recorder interface could not be registered.")
         if not self.bus.registerService(RECORDER_SERVICE):
             raise RuntimeError("The recorder is already running.")
+        self.events = DesktopEvents(self)
         self.bus.connect("org.freedesktop.ScreenSaver", "/ScreenSaver", "org.freedesktop.ScreenSaver",
-                         "ActiveChanged", self, SLOT("onScreenLock(bool)"))
+                         "ActiveChanged", self.events, SLOT("screenLock(bool)"))
         system = QDBusConnection.systemBus()
         if not system.connect("org.freedesktop.login1", "/org/freedesktop/login1",
                               "org.freedesktop.login1.Manager", "PrepareForSleep",
-                              self, SLOT("onSleep(bool)")):
+                              self.events, SLOT("sleep(bool)")):
             self.problems["sleep"] = "Suspend notifications are unavailable."
         self.check_screen()
         self.start_idle()
@@ -377,7 +404,7 @@ class Recorder(QObject):
     def call(self, service, path, interface, method, *arguments):
         message = QDBusMessage.createMethodCall(service, path, interface, method)
         message.setArguments(list(arguments))
-        reply = self.bus.call(message, QDBus.CallMode.Block, 2000)
+        reply = self.bus.call(message, QDBus.CallMode.Block, DESKTOP_CALL_MILLISECONDS)
         if reply.type() == QDBusMessage.MessageType.ErrorMessage:
             return None
         return reply.arguments()
@@ -422,6 +449,7 @@ class Recorder(QObject):
             self.problems["idle"] = f"Idle detection is unavailable: {error}"
             return
         self.problems.pop("idle", None)
+        self.engine.set_active(time.time())  # A new watcher starts its count now.
         self.notifier = QSocketNotifier(self.idle.fileno(), QSocketNotifier.Type.Read, self)
         self.notifier.activated.connect(self.read_idle)
 
@@ -462,13 +490,11 @@ class Recorder(QObject):
         if bool(active[0]) != self.engine.locked:
             self.engine.set_locked(time.time(), bool(active[0]))
 
-    @Slot(bool)
-    def onScreenLock(self, locked):
+    def screen_locked(self, locked):
         self.engine.set_locked(time.time(), locked)
         self.publish(True)
 
-    @Slot(bool)
-    def onSleep(self, sleeping):
+    def sleep_changed(self, sleeping):
         self.engine.set_sleeping(time.time(), sleeping)
         self.publish(True)
 
@@ -568,7 +594,7 @@ class Recorder(QObject):
             return
         today = self.today(now)
         current = self.engine.current if self.engine.day == today else None
-        _, seconds = self.totals.credit(today, self.view(), current, now, self.reach())
+        _, seconds = self.totals.credit(today, self.view(), current, now, reach=self.reach())
         state = config.load_state().get("reminded")
         state = state if isinstance(state, dict) and state.get("day") == today.isoformat() else {}
         shown = set(state.get("keys", []))
@@ -590,9 +616,14 @@ class Recorder(QObject):
         else:
             self.problems["notify"] = "Reminders need notify-send, which could not be started."
 
+    def settings_problem(self):
+        if not self.settings.get("damaged"):
+            return []
+        return ["The settings file is damaged. Only app names are recorded until the settings are saved again."]
+
     def reach(self):
         """How far back a row may still be revised: the idle limit, with a margin."""
-        return self.settings["idleSeconds"] + 120
+        return self.settings["idleSeconds"] + REACH_MARGIN_SECONDS
 
     def view(self):
         """The away limit and the marks that decide the state of the records."""
@@ -619,7 +650,7 @@ class Recorder(QObject):
             state = "error"
         current = engine.current
         view = self.view()
-        apps, _ = self.totals.credit(today, view, current if engine.day == today else None, now, self.reach())
+        apps, _ = self.totals.credit(today, view, current if engine.day == today else None, now, reach=self.reach())
         top_day = today
         if state != "recording" and not any(apps.values()):
             earlier, earlier_apps = self.totals.latest_before(today, view)
@@ -643,6 +674,7 @@ class Recorder(QObject):
             "version": VERSION,
             "updated": int(now),
             "state": state,
+            "stateLabel": STATE_LABELS[state],
             "current": None if current is None else {
                 "app": current.app, "title": without_app(current.title, current.app), "since": current.start,
                 "input": current.input},
@@ -650,7 +682,7 @@ class Recorder(QObject):
             "topLabel": label,
             "nextStart": upcoming,
             "paused": engine.paused,
-            "problem": " ".join(self.problems.values()),
+            "problem": " ".join([*self.problems.values(), *self.settings_problem()]),
         }
 
     def publish(self, immediately):
@@ -775,7 +807,7 @@ class Recorder(QObject):
         self.application.quit()
 
     def close(self):
-        self.engine.shutdown(time.time())
+        self.engine.close_row(time.time())
         self.save_matches()
         if self.script_attached:
             self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", KWIN_SCRIPT_NAME)
@@ -792,6 +824,7 @@ def run():
         return 1
     os.umask(0o077)
     application = QCoreApplication(sys.argv[:1])
+    config.english_dates()
     recorder = Recorder(application)
     try:
         recorder.start()

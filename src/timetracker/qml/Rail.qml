@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Templates as T
@@ -15,7 +16,16 @@ Rectangle {
 
     // The height the pages, a few periods and the recorder need at the text size in use.
     readonly property int minimumNeeded: Math.round(Theme.unit * 18.5)
+    readonly property int pageHeight: Math.round(Theme.unit * 2.2)
+    readonly property int shortestList: Theme.unit * 4
+    readonly property int expandSize: Math.round(Theme.unit * 1.5)
+    // The periods stand under the words of History, and days one level further in.
+    readonly property real textIndent: 1.9
+    readonly property real levelIndent: 0.9
 
+    readonly property int fixedWidth: Math.round(Theme.unit * 11.5)
+
+    implicitWidth: fixedWidth
     color: Theme.surface
 
     Rectangle {
@@ -31,19 +41,19 @@ Rectangle {
         required property string glyph
         readonly property bool selected: rail.page === name
         Layout.fillWidth: true
-        implicitHeight: Math.round(Theme.unit * 2.2)
+        implicitHeight: rail.pageHeight
         hoverEnabled: true
         Accessible.name: text
         onClicked: rail.chosen(name)
         background: Rectangle {
             radius: Theme.smallRadius
             color: entry.selected ? Theme.accentSoft : entry.hovered ? Theme.hover : "transparent"
-            border.width: entry.visualFocus ? 2 : 0
+            border.width: entry.visualFocus ? Theme.focusBorder : 0
             border.color: Theme.accent
         }
         contentItem: Row {
-            leftPadding: Math.round(Theme.unit * 0.6)
-            spacing: Math.round(Theme.unit * 0.65)
+            leftPadding: Theme.mediumGap
+            spacing: Theme.mediumGap
             KIcon {
                 anchors.verticalCenter: parent.verticalCenter
                 name: entry.glyph
@@ -63,8 +73,8 @@ Rectangle {
 
     ColumnLayout {
         anchors.fill: parent
-        anchors.margins: Math.round(Theme.unit * 0.5)
-        spacing: Math.round(Theme.unit * 0.2)
+        anchors.margins: Theme.mediumGap
+        spacing: Theme.hairGap
 
         Page { objectName: "tabNow"; name: "now"; glyph: "view-calendar-day"; text: "Today" }
         Page { objectName: "tabHistory"; name: "history"; glyph: "view-history"; text: "History" }
@@ -74,7 +84,7 @@ Rectangle {
             objectName: "periodList"
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.minimumHeight: Math.round(Theme.unit * 4)
+            Layout.minimumHeight: rail.shortestList
             clip: true
             spacing: 2
             boundsBehavior: Flickable.StopAtBounds
@@ -101,7 +111,7 @@ Rectangle {
         // The recorder: its state in the middle, the button under it.
         Rectangle {
             Layout.fillWidth: true
-            implicitHeight: recorder.implicitHeight + Math.round(Theme.unit * 1.1)
+            implicitHeight: recorder.implicitHeight + Theme.pad
             radius: Theme.radius
             color: Theme.raised
 
@@ -110,8 +120,8 @@ Rectangle {
                 anchors.left: parent.left
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
-                anchors.margins: Math.round(Theme.unit * 0.55)
-                spacing: Math.round(Theme.unit * 0.4)
+                anchors.margins: Theme.mediumGap
+                spacing: Theme.smallGap
 
                 // A dot and the words, as one group in the middle of the card.
                 Item {
@@ -120,7 +130,7 @@ Rectangle {
                     Row {
                         id: group
                         anchors.horizontalCenter: parent.horizontalCenter
-                        spacing: Math.round(Theme.unit * 0.45)
+                        spacing: Theme.smallGap
                         StateDot {
                             id: dot
                             objectName: "stateDot"
@@ -144,7 +154,7 @@ Rectangle {
                     text: rail.logic.state_ === "off" && rail.logic.status.nextStart
                           ? "Next start: " + rail.logic.status.nextStart : ""
                     color: Theme.muted
-                    font.pointSize: Theme.size * 0.9
+                    font.pointSize: Theme.smallText
                     wrapMode: Text.Wrap
                     horizontalAlignment: Text.AlignHCenter
                 }
@@ -181,17 +191,17 @@ Rectangle {
         property string expandName: ""
         signal expandRequested()
 
-        implicitHeight: Math.round(Theme.unit * 1.9)
+        implicitHeight: Theme.control
         text: label
         highlighted: selected
         hoverEnabled: true
-        leftPadding: Math.round(Theme.unit * 0.4)
-        rightPadding: Math.round(Theme.unit * 0.2)
+        leftPadding: Theme.smallGap
+        rightPadding: Theme.hairGap
 
         background: Rectangle {
             radius: Theme.smallRadius
             color: item.selected ? Theme.accentSoft : item.hovered ? Theme.hover : "transparent"
-            border.width: item.visualFocus ? 2 : 0
+            border.width: item.visualFocus ? Theme.focusBorder : 0
             border.color: Theme.accent
         }
         contentItem: RowLayout {
@@ -200,7 +210,7 @@ Rectangle {
                 property bool elidable: true
                 Layout.fillWidth: true
                 // The words stand under the text of History.
-                Layout.leftMargin: Math.round(Theme.unit * (1.9 + item.level * 0.9))
+                Layout.leftMargin: Math.round(Theme.unit * (rail.textIndent + item.level * rail.levelIndent))
                 text: item.label
                 color: item.selected ? Theme.accent : Theme.text
                 font.bold: item.selected
@@ -209,7 +219,7 @@ Rectangle {
             KButton {
                 objectName: item.expandName
                 visible: item.expandable
-                implicitHeight: Math.round(Theme.unit * 1.5)
+                implicitHeight: rail.expandSize
                 implicitWidth: implicitHeight
                 variant: "ghost"
                 glyph: item.expanded ? "arrow-down" : "arrow-right"
@@ -224,7 +234,7 @@ Rectangle {
     component StateDot: Rectangle {
         property string kind: "good"
 
-        implicitWidth: Math.round(Theme.unit * 0.6)
+        implicitWidth: Theme.dot
         implicitHeight: implicitWidth
         radius: width / 2
         color: Theme.stateColor(kind)

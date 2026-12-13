@@ -4,6 +4,9 @@ import QtQuick
 QtObject {
     id: logic
 
+    required property var backend
+    required property var appearance
+
     property var values: null
     property string error: ""
     property bool startWithPc: false
@@ -11,6 +14,9 @@ QtObject {
     property int pendingAutoDelete: 0
     // Set by the page while it is shown, so that "In use now" stays current.
     property bool active: false
+    readonly property int refreshMilliseconds: 1000
+    readonly property int minuteSeconds: 60
+    readonly property int hourSeconds: 3600
 
     // The Private windows switch is the default exclusion. It has its own row, so
     // the list below it holds only the entries that were added.
@@ -42,28 +48,35 @@ QtObject {
     readonly property var timeKeys: ["system", "24", "12"]
     readonly property var timeLabels: ["System", "24-hour", "12-hour"]
     readonly property var zoomLabels: appearance.zoomLevels.map(function (level) { return Math.round(level * 100) + "%"; })
+    readonly property string dataPath: backend.dataPath
+    // Limits of a reminder, in minutes a day, and of what can be added.
+    readonly property int longestReminder: backend.longestReminder
+    readonly property int mostReminders: backend.mostReminders
+    readonly property int longestPhrase: backend.longestPhrase
+    readonly property int usualReminder: 45
+    readonly property int reminderStep: 5
     readonly property string zoomHint: "Shortcuts: Ctrl + scroll, Ctrl + plus, Ctrl + minus, Ctrl + 0"
 
     // The words of Settings. Names are short phrases. Notes say what a setting does.
     readonly property var words: ({
         timeFormat: "Time format",
         launch: "Launch at login",
-        launchNote: "Starts the recorder when you sign in",
+        launchNote: "Starts the recorder when you sign in.",
         widget: "Desktop widget",
         widgetNote: "Shows the recording status. Placed at the top right of the rightmost screen, and it can be moved afterwards.",
         dayStart: "Start of day",
-        dayStartNote: "Activity before this time counts toward the previous day",
-        idle: "Mark as idle after",
-        idleNote: "No mouse or keyboard input for this long",
-        away: "Mark as away after",
-        awayNote: "Time without input for this long counts as away and is credited to no app",
+        dayStartNote: "Activity before this time counts toward the previous day.",
+        idle: "Idle after",
+        idleNote: "Time without mouse or keyboard input for this long counts as idle.",
+        away: "Away after",
+        awayNote: "Time without input for this long counts as away and is credited to no app.",
         reminders: "A notification appears when an app, or a window title with the word, has been in front for the set time. Each reminder appears once a day. Idle time counts and time away does not.",
         data: "Data",
-        deleteOld: "Keep records for",
-        deleteOldNote: "Older records are deleted automatically",
+        deleteOld: "Record retention",
+        deleteOldNote: "Older records are deleted automatically.",
         deleteTitle: "Delete old records",
         location: "Storage location",
-        locationNote: "Records are saved as one CSV file per day",
+        locationNote: "Records are saved as one CSV file per day.",
         privateWindows: "Private windows",
         privateScope: "Detected in Gecko browsers such as Firefox and Zen. Chromium browsers do not mark private windows, so they are not detected.",
         privateOn: "Recorded by app name only",
@@ -78,7 +91,7 @@ QtObject {
     onReminderInputChanged: reminderMatch = backend.matchText(reminderInput)
 
     readonly property Timer refresher: Timer {
-        interval: 1000
+        interval: logic.refreshMilliseconds
         repeat: true
         running: logic.active
         onTriggered: logic.refreshMatches()
@@ -92,16 +105,32 @@ QtObject {
         if (!values) {
             return;
         }
-        var states = backend.exclusionState([privatePhrase].concat(excluded));
+        let states = backend.exclusionState([privatePhrase].concat(excluded));
         if (JSON.stringify(states[0]) !== JSON.stringify(privateState)) {
             privateState = states[0];
         }
-        var rest = states.slice(1);
+        let rest = states.slice(1);
         if (JSON.stringify(rest) !== JSON.stringify(matchState)) {
             matchState = rest;
         }
         excludedMatch = backend.matchText(excludedInput);
         reminderMatch = backend.matchText(reminderInput);
+    }
+
+    function suggest(typed) {
+        return backend.suggest(typed);
+    }
+
+    function timeParts(saved, twelve) {
+        return backend.timeParts(saved, twelve);
+    }
+
+    function twelveHours(format) {
+        return backend.twelveHours(format);
+    }
+
+    function openDataFolder() {
+        backend.openDataFolder();
     }
 
     function reload() {
@@ -115,9 +144,9 @@ QtObject {
 
     // Applies a change to a copy of the settings and saves it.
     function change(edit) {
-        var next = JSON.parse(JSON.stringify(values));
+        let next = JSON.parse(JSON.stringify(values));
         edit(next);
-        var result = backend.saveSettings(next);
+        let result = backend.saveSettings(next);
         values = backend.settings();
         error = result.message;
         refreshMatches();
@@ -152,34 +181,22 @@ QtObject {
 
     // Reads a field with AM or PM beside it in the 12-hour format, and restores it if the time is not valid.
     function readTimeField(field, current, edit) {
-        var value = backend.parseTime(field.text, field.shownPeriod);
+        let value = backend.parseTime(field.text, field.shownPeriod);
         if (value === "") {
             error = field.twelve ? "Enter a time such as 9:00 with AM or PM." : "Times use the 24-hour format HH:MM.";
             field.show(current);
             return;
         }
-        if (value === current) {
-            field.show(current);
-            return;
+        error = "";
+        if (value !== current) {
+            change(function (next) { edit(next, value); });
         }
-        change(function (next) { edit(next, value); });
-    }
-
-    function setTime(field, current, edit) {
-        var text = field.text.trim();
-        if (text === current) {
-            return;
-        }
-        if (!backend.isTime(text)) {
-            error = "Times use the 24-hour format HH:MM.";
-            field.text = Qt.binding(field.source);
-            return;
-        }
-        change(function (next) { edit(next, text); });
+        // The saved time, which is the old one if saving failed.
+        field.show(field.value);
     }
 
     function idleText(seconds) {
-        return seconds % 60 === 0 ? seconds / 60 + " minutes" : seconds + " seconds";
+        return seconds % minuteSeconds === 0 ? seconds / minuteSeconds + " minutes" : seconds + " seconds";
     }
 
     function setIdle(index) {
@@ -187,7 +204,7 @@ QtObject {
     }
 
     function awayText(seconds) {
-        return seconds % 3600 === 0 ? seconds / 3600 + " hours" : seconds / 60 + " minutes";
+        return seconds % hourSeconds === 0 ? seconds / hourSeconds + " hours" : seconds / minuteSeconds + " minutes";
     }
 
     function setAway(index) {
@@ -195,8 +212,8 @@ QtObject {
     }
 
     function chooseAutoDelete(index) {
-        var days = deleteChoices[index];
-        var current = values.autoDeleteDays;
+        let days = deleteChoices[index];
+        let current = values.autoDeleteDays;
         // A shorter limit deletes records at once, so it is confirmed.
         if (days > 0 && (current === 0 || days < current)) {
             pendingAutoDelete = days;
@@ -212,7 +229,7 @@ QtObject {
 
     // Both return whether something was added, so that the field can be cleared.
     function addExcluded(text) {
-        var phrase = text.trim();
+        let phrase = text.trim();
         if (phrase === "") {
             return false;
         }
@@ -225,8 +242,12 @@ QtObject {
     }
 
     function addReminder(text, minutes) {
-        var match = text.trim();
+        let match = text.trim();
         if (match === "") {
+            return false;
+        }
+        if (reminders.length >= mostReminders) {
+            error = "No more than " + mostReminders + " reminders can be set.";
             return false;
         }
         change(function (next) { next.reminders.push({ match: match, minutes: minutes }); });

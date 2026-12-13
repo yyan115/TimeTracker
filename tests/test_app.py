@@ -1,4 +1,5 @@
 """Unit tests. They use made-up records and never reach the real desktop."""
+import csv
 from datetime import date, datetime, timedelta
 import json
 import os
@@ -8,6 +9,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -56,15 +58,13 @@ def window(identifier, app, title, active=False, **extra):
 class EngineTestCase(TemporaryHome):
     def setUp(self):
         super().setUp()
-        self.finals = []
         self.engine = self.make()
 
     def make(self, **settings):
         values = config.defaults()
         values.update(settings)
         self.writer = store.Writer(config.data_dir())
-        return Engine(self.writer, values, on_final=lambda day, row: self.finals.append(row),
-                      on_reopen=lambda day, row: self.finals.remove(row))
+        return Engine(self.writer, values)
 
     def show(self, offset, *windows):
         self.engine.set_windows(START + offset, windows)
@@ -83,7 +83,7 @@ class RecordingTests(EngineTestCase):
         editor, game = window("1", "Editor", "notes", True), window("2", "Game", "Level 1")
         self.show(0, editor, game)
         self.show(65.9, window("1", "Editor", "notes"), window("2", "Game", "Level 1", True))
-        self.engine.shutdown(START + 100)
+        self.engine.close_row(START + 100)
         self.assertEqual(self.rows(), [(0, 65, "Editor", "notes", ("Game",), True),
                                        (65, 100, "Game", "Level 1", ("Editor",), True)])
 
@@ -98,14 +98,14 @@ class RecordingTests(EngineTestCase):
         frames = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
         for step in range(100):
             self.show(step / 10, window("1", "Terminal", f"{frames[step % 10]} task", True))
-        self.engine.shutdown(START + 10)
+        self.engine.close_row(START + 10)
         self.assertEqual(self.rows(), [(0, 10, "Terminal", "task", (), True)])
 
     def test_fast_timer_title_adds_one_change_not_one_per_second(self):
         self.show(0, window("1", "Player", "Song - 00:00", True))
         for second in range(1, 120):
             self.show(second, window("1", "Player", f"Song - 00:{second:02d}", True))
-        self.engine.shutdown(START + 120)
+        self.engine.close_row(START + 120)
         self.assertLessEqual(len(self.rows()), 2)
         self.assertEqual(self.rows()[-1][1], 120)
 
@@ -115,7 +115,7 @@ class RecordingTests(EngineTestCase):
         self.show(2, window("1", "Browser", "Third article", True))
         self.show(60, window("1", "Browser", "Episode 1", True))
         self.show(900, window("1", "Browser", "Episode 2", True))
-        self.engine.shutdown(START + 1000)
+        self.engine.close_row(START + 1000)
         self.assertEqual([r[3] for r in self.rows()],
                          ["First page", "Second page", "Third article", "Episode 1", "Episode 2"])
 
@@ -123,7 +123,7 @@ class RecordingTests(EngineTestCase):
         self.show(0, window("1", "Editor", "notes", True), window("2", "Game", "Gold 1"))
         for second in range(1, 20):
             self.show(second, window("1", "Editor", "notes", True), window("2", "Game", f"Gold {second}"))
-        self.engine.shutdown(START + 20)
+        self.engine.close_row(START + 20)
         self.assertEqual(len(self.rows()), 1)
 
     def test_switches_shorter_than_a_second_are_merged_away(self):
@@ -132,9 +132,8 @@ class RecordingTests(EngineTestCase):
         self.show(0, *first)
         self.show(10.1, *second)
         self.show(10.4, *first)
-        self.engine.shutdown(START + 20)
+        self.engine.close_row(START + 20)
         self.assertEqual(self.rows(), [(0, 20, "Editor", "notes", ("Chat",), True)])
-        self.assertEqual([r.seconds for r in self.finals], [20])
 
     def test_pause_lock_and_sleep_leave_gaps(self):
         self.show(0, window("1", "Editor", "notes", True))
@@ -146,7 +145,7 @@ class RecordingTests(EngineTestCase):
         self.engine.set_locked(START + 40, False)
         self.engine.set_sleeping(START + 50, True)
         self.engine.set_sleeping(START + 500, False)
-        self.engine.shutdown(START + 510)
+        self.engine.close_row(START + 510)
         self.assertEqual([r[:2] for r in self.rows()], [(0, 10), (20, 30), (40, 50), (500, 510)])
         self.assertNotIn("Lock screen", [r[2] for r in self.rows()])
 
@@ -154,7 +153,7 @@ class RecordingTests(EngineTestCase):
         self.show(0, window("1", "Editor", "notes", True))
         self.run_until(1, 10)
         self.run_until(3000, 3005)
-        self.engine.shutdown(START + 3005)
+        self.engine.close_row(START + 3005)
         self.assertEqual([r[:2] for r in self.rows()], [(0, 10), (3000, 3005)])
 
     def test_only_configured_hours_are_recorded(self):
@@ -162,7 +161,7 @@ class RecordingTests(EngineTestCase):
         self.engine = self.make(days=days)
         self.show(0, window("1", "Editor", "notes", True))
         self.run_until(1, 200)
-        self.engine.shutdown(START + 200)
+        self.engine.close_row(START + 200)
         self.assertEqual([r[:2] for r in self.rows()], [(60, 120)])
         self.assertEqual(self.engine.state(START + 200), "off")
 
@@ -175,23 +174,21 @@ class RecordingTests(EngineTestCase):
         self.run_until(401, 450)
         self.show(450, window("2", "Video", "Another film", True))
         self.engine.set_active(START + 480)
-        self.engine.shutdown(START + 500)
+        self.engine.close_row(START + 500)
         self.assertEqual([(r[0], r[1], r[2], r[5]) for r in self.rows()], [
             (0, 60, "Editor", True), (60, 100, "Editor", False), (100, 450, "Video", False),
             (450, 480, "Video", False), (480, 500, "Video", True)])
-        self.assertEqual(sum(r.seconds for r in self.finals), 500)
 
     def test_idle_splits_the_row_being_recorded(self):
         self.show(0, window("1", "Editor", "notes", True))
         self.run_until(1, 400)
         self.engine.set_idle(START + 400, START + 100)
-        self.engine.shutdown(START + 410)
+        self.engine.close_row(START + 410)
         self.assertEqual([(r[0], r[1], r[5]) for r in self.rows()], [(0, 100, True), (100, 410, False)])
-        self.assertEqual(sum(r.seconds for r in self.finals), 410)
 
     def test_excluded_window_keeps_only_the_app_name(self):
         self.show(0, window("1", "Browser", "Secret — Browser Private Browsing", True))
-        self.engine.shutdown(START + 10)
+        self.engine.close_row(START + 10)
         self.assertEqual(self.rows(), [(0, 10, "Browser", "", (), True)])
         self.assertNotIn("Secret", store.day_path(config.data_dir(), DAY).read_text())
 
@@ -199,7 +196,7 @@ class RecordingTests(EngineTestCase):
         shell = window("0", "Shell", "panel", True, shell=True, listed=False)
         popup = window("5", "Popup", "tooltip", listed=False)
         self.show(0, shell, popup, window("1", "Editor", "notes"))
-        self.engine.shutdown(START + 10)
+        self.engine.close_row(START + 10)
         self.assertEqual(self.rows(), [(0, 10, "Desktop", "", ("Editor",), True)])
 
     def test_rows_are_split_at_the_day_start(self):
@@ -207,7 +204,7 @@ class RecordingTests(EngineTestCase):
         self.engine.set_windows(night, [window("1", "Editor", "notes", True)])
         for second in range(1, 21):
             self.engine.tick(night + second)
-        self.engine.shutdown(night + 20)
+        self.engine.close_row(night + 20)
         before = store.read_day(config.data_dir(), DAY)
         after = store.read_day(config.data_dir(), date(2026, 12, 6))
         self.assertEqual([r.seconds for r in before], [10])
@@ -222,7 +219,7 @@ class RecordingTests(EngineTestCase):
         values["dayStart"] = "23:00"
         self.engine.set_settings(START + 10, values)
         self.run_until(11, 20)
-        self.engine.shutdown(START + 20)
+        self.engine.close_row(START + 20)
         self.assertEqual([r.seconds for r in store.read_day(config.data_dir(), DAY)], [10])
         self.assertEqual([r.seconds for r in store.read_day(config.data_dir(), date(2026, 12, 4))], [10])
 
@@ -230,7 +227,7 @@ class RecordingTests(EngineTestCase):
 class StoreTests(EngineTestCase):
     def test_file_is_private_readable_csv(self):
         self.show(0, window("1", "Editor", 'a, "quoted" title', True), window("2", "Game", "g"))
-        self.engine.shutdown(START + 61)
+        self.engine.close_row(START + 61)
         path = store.day_path(config.data_dir(), DAY)
         self.assertEqual(path.name, "2026-12-05.csv")
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
@@ -249,13 +246,13 @@ class StoreTests(EngineTestCase):
 
     def test_damaged_last_line_is_skipped_and_new_rows_follow(self):
         self.show(0, window("1", "Editor", "one", True))
-        self.engine.shutdown(START + 5)
+        self.engine.close_row(START + 5)
         path = store.day_path(config.data_dir(), DAY)
         with open(path, "ab") as handle:
             handle.write(b'2026-12-05 19:00:06,2026-12')  # Cut off by a power failure.
         self.engine = self.make()
         self.show(10, window("1", "Editor", "two", True))
-        self.engine.shutdown(START + 15)
+        self.engine.close_row(START + 15)
         self.assertEqual([r[3] for r in self.rows()], ["one", "two"])
 
     def test_external_edit_is_not_overwritten(self):
@@ -264,7 +261,7 @@ class StoreTests(EngineTestCase):
         path = store.day_path(config.data_dir(), DAY)
         path.write_bytes(store.header())  # Emptied by hand while recording.
         self.run_until(11, 20)
-        self.engine.shutdown(START + 20)
+        self.engine.close_row(START + 20)
         self.assertEqual(path.read_text().splitlines()[0], ",".join(store.COLUMNS))
         self.assertEqual(len(self.rows()), 1)
 
@@ -272,10 +269,36 @@ class StoreTests(EngineTestCase):
 # Title cleanup, exclusion, schedule and settings
 
 class TitleTests(unittest.TestCase):
+    def test_formula_guard_returns_every_title_unchanged(self):
+        for title in ("=1+1", "'=x", "''-y", "'quoted", "plain", "@home"):
+            line = store.encode(store.Row(0, 1, "Editor", title)).decode()
+            fields = next(csv.reader([line]))
+            self.assertFalse(fields[4].startswith(("=", "-", "@")), title)
+            self.assertEqual(store.decode(fields).title, title)
+
+    def test_the_repeated_hour_of_a_clock_change_is_read_back(self):
+        os.environ["TZ"] = "Europe/London"
+        time.tzset()
+        try:
+            # 01:30 happens twice on 25 October 2026, an hour apart.
+            first = int(datetime(2026, 10, 25, 1, 30, fold=0).timestamp())
+            for moment in (first, first + 3600):
+                line = store.encode(store.Row(moment, moment + 60, "Editor", "notes")).decode()
+                self.assertEqual(store.decode(next(csv.reader([line]))).start, moment)
+            self.assertNotIn("+", store.time_text(first - 7200))
+        finally:
+            os.environ.pop("TZ")
+            time.tzset()
+
     def test_spinners_and_status_symbols_are_removed(self):
         for raw in ("⠂ Fix the bug", "⠐ Fix the bug", "✳ Fix the bug", "● Fix the bug", "• Fix the bug",
                     "* Fix the bug", "✳️ Fix the bug", "Fix the bug ⠋"):
             self.assertEqual(engine.normalize_title(raw), "Fix the bug", repr(raw))
+
+    def test_only_the_app_name_is_cut_from_the_end(self):
+        self.assertEqual(engine.without_app("Inbox - Google", "Google Chrome"), "Inbox - Google")
+        self.assertEqual(engine.without_app("News — Mozilla Firefox", "Firefox Web Browser"), "News")
+        self.assertEqual(engine.without_app("News — Mozilla Firefox", "Firefox"), "News")
 
     def test_counters_are_removed(self):
         self.assertEqual(engine.normalize_title("(3) Inbox"), "Inbox")
@@ -362,6 +385,17 @@ class SettingsTests(TemporaryHome):
         self.assertEqual(settings["idleSeconds"], 300)
         self.assertEqual(settings["excluded"], ["Private Browsing"])
         self.assertTrue(all(rule["mode"] == "all" for rule in settings["days"]))
+
+    def test_a_damaged_file_hides_every_title_and_is_kept_when_saving(self):
+        config.ensure_private(config.config_dir())
+        config.settings_file().write_text("{not json")
+        settings = config.load()
+        self.assertTrue(settings["damaged"])
+        recording = Engine(store.Writer(config.data_dir()), settings)
+        self.assertEqual(recording.describe(window("1", "Editor", "diary", True)), ("Editor", ""))
+        config.save(settings)
+        self.assertNotIn("damaged", config.load())
+        self.assertEqual(config.settings_file().with_name("settings.damaged.json").read_text(), "{not json")
 
     def test_save_and_load(self):
         settings = config.defaults()
@@ -646,11 +680,11 @@ class RecorderTotalTests(TemporaryHome):
         earlier = [rec(at(9), 600), rec(at(9, 10), 2 * HOUR, "Terminal", input=False)]
         store.day_path(self.data, DAY).write_bytes(store.header() + b"".join(store.encode(r) for r in earlier))
         live = rec(at(11, 10), 0, "Editor", "now")
-        apps, entries = Totals(self.data).credit(DAY, history.View(HOUR), live, at(11, 15))
+        apps, entries = Totals(self.data).credit(DAY, history.View(HOUR), live, at(11, 15), reach=HOUR)
         self.assertEqual(apps, {"Editor": 600 + 300})
         self.assertEqual(entries[("Editor", "now")], 300)
         marked = history.View(HOUR, [store.Mark(at(10), at(11), "here")])
-        apps, _ = Totals(self.data).credit(DAY, marked, live, at(11, 15))
+        apps, _ = Totals(self.data).credit(DAY, marked, live, at(11, 15), reach=HOUR)
         self.assertEqual(apps, {"Editor": 900, "Terminal": HOUR})
 
     def test_the_file_copy_of_the_row_being_recorded_is_not_counted_twice(self):
@@ -658,7 +692,7 @@ class RecorderTotalTests(TemporaryHome):
         rows = [rec(at(9), 600), rec(at(9, 10), 120, "Editor", "now")]
         store.day_path(self.data, DAY).write_bytes(store.header() + b"".join(store.encode(r) for r in rows))
         live = rec(at(9, 10), 300, "Editor", "now")
-        apps, _ = Totals(self.data).credit(DAY, history.View(HOUR), live, at(9, 15))
+        apps, _ = Totals(self.data).credit(DAY, history.View(HOUR), live, at(9, 15), reach=HOUR)
         self.assertEqual(apps, {"Editor": 900})
 
     def test_the_window_and_the_recorder_give_the_same_totals_with_away_time_and_marks(self):
@@ -670,7 +704,7 @@ class RecorderTotalTests(TemporaryHome):
         store.add_mark(self.data, at(10), at(11), "here")
         view = history.current_view(self.data)
         summary = history.summarize(history.load(self.data, "today", DAY, view=view))
-        apps, entries = Totals(self.data).credit(DAY, view)
+        apps, entries = Totals(self.data).credit(DAY, view, reach=HOUR)
         self.assertEqual(apps, {a["app"]: a["focused"] for a in summary["apps"]})
         self.assertEqual(sum(entries.values()), summary["total"])
         self.assertEqual(summary["away"], 2 * HOUR)
@@ -1036,7 +1070,7 @@ class RecorderRequestTests(TemporaryHome):
         old = self.old_day(1)
         self.assertEqual(self.recorder.DeleteDays(f'["{old.isoformat()}"]'), 1)
         self.run_for(10)
-        self.recorder.engine.shutdown(self.now)
+        self.recorder.engine.close_row(self.now)
         self.assertEqual([r.seconds for r in self.stored()], [20])
 
     def test_auto_delete_does_not_count_the_current_row_twice(self):
@@ -1044,7 +1078,7 @@ class RecorderRequestTests(TemporaryHome):
         self.recorder.settings["autoDeleteDays"] = 30
         self.recorder.apply_retention()
         self.run_for(10)
-        self.recorder.engine.shutdown(self.now)
+        self.recorder.engine.close_row(self.now)
         self.assertEqual([r.seconds for r in self.stored()], [20])
 
     def test_deleting_an_entry_of_an_older_day(self):
@@ -1052,7 +1086,7 @@ class RecorderRequestTests(TemporaryHome):
         entry = store.read_day(config.data_dir(), old)[0]
         self.assertTrue(self.recorder.DeleteEntry(json.dumps({"start": entry.start, "app": "Game", "title": ""})))
         self.run_for(10)
-        self.recorder.engine.shutdown(self.now)
+        self.recorder.engine.close_row(self.now)
         self.assertEqual(self.stored(old), [])
         self.assertEqual([r.seconds for r in self.stored()], [20])
 
@@ -1063,7 +1097,7 @@ class RecorderRequestTests(TemporaryHome):
         self.assertTrue(self.recorder.DeleteEntry(request))
         deleted_at = int(self.now)
         self.run_for(10)
-        self.recorder.engine.shutdown(self.now)
+        self.recorder.engine.close_row(self.now)
         self.assertEqual([(r.start, r.seconds) for r in self.stored()], [(deleted_at, 10)])
         self.assertFalse(self.recorder.DeleteEntry(request))
         self.assertFalse(self.recorder.DeleteEntry("not json"))
@@ -1098,7 +1132,7 @@ class ReminderTests(unittest.TestCase):
 
 
 class AppearanceTests(TemporaryHome):
-    def test_colour_schemes_are_read(self):
+    def test_color_schemes_are_read(self):
         light, dark = (app.palette_from(app.SCHEMES[name]) for name in ("light", "dark"))
         self.assertGreater(light.window().color().lightness(), 200)
         self.assertLess(dark.window().color().lightness(), 60)
@@ -1238,7 +1272,7 @@ child = subprocess.run([sys.executable, "-c", "import socket; socket.socket()"],
 results.append("blocked" if b"PermissionError" in child.stderr else "open")
 print(",".join(results))
 """
-        done = subprocess.run([sys.executable, "-c", code, str(SOURCE)], capture_output=True, text=True)
+        done = subprocess.run([sys.executable, "-c", code, str(SOURCE)], capture_output=True, text=True, check=False)
         self.assertEqual(done.stdout.strip(), ",".join(["blocked"] * 7 + ["open", "blocked", "blocked"]), done.stderr)
 
 
@@ -1269,7 +1303,7 @@ class SwitchTests(TemporaryHome):
     def test_entries_are_valid_desktop_files(self):
         integration.set_autostart(True)
         for path in (integration.autostart_file(), integration.menu_file()):
-            done = subprocess.run(["desktop-file-validate", str(path)], capture_output=True, text=True)
+            done = subprocess.run(["desktop-file-validate", str(path)], capture_output=True, text=True, check=False)
             self.assertEqual(done.returncode, 0, done.stdout)
 
 

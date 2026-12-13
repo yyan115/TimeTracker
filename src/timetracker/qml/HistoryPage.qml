@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtCore
 import QtQuick
 import QtQuick.Dialogs
@@ -16,16 +17,32 @@ Item {
     readonly property bool hasRecords: summary.count > 0
     // Apps and timeline side by side. Nothing else changes with the size of the window.
     readonly property bool wide: width >= unit * 76
-    // The narrowest the page is drawn. In a smaller space it scrolls sideways.
-    readonly property int minimumWidth: unit * 38
-    readonly property bool chartShown: hasRecords
+    readonly property int minimumWidth: Theme.pageMinimum
     // The height of the chart of several days changes with the handle under it only.
     property bool chartAdjusted: false
     property real chartOverride: 0
     readonly property real chartMinimum: Math.round(unit * 4.5)
     readonly property real chartDefault: unit * 10
+    readonly property real chartMaximum: unit * 30
     readonly property real chartHeight: !chartAdjusted ? chartDefault
-        : Math.max(chartMinimum, Math.min(chartOverride, unit * 30))
+        : Math.max(chartMinimum, Math.min(chartOverride, chartMaximum))
+    readonly property int headingMinimum: unit * 6
+    readonly property int searchWidth: unit * 11
+    // A search starts once typing has paused.
+    readonly property int searchDelayMilliseconds: 250
+    readonly property int dividerHeight: Math.round(unit * 0.6)
+    readonly property int handleWidth: unit * 3
+    readonly property int listsHeight: unit * 11
+    readonly property int totalRowHeight: unit * 2
+    readonly property int entryRowHeight: Math.round(unit * 2.8)
+    readonly property int emptyIconSize: unit * 3
+    // Width of the bar of an app's color and the height of the bar of its share.
+    readonly property int colorBarWidth: 3
+    readonly property int shareBarHeight: 8
+    // Room between a row and the list's scroll bar.
+    readonly property int barRoom: Theme.inset
+    // The line under each row of the table is fainter than a border.
+    readonly property real rowLineOpacity: 0.6
     property int view: 0  // Apps or timeline, when only one fits.
 
     function adjustChart(height) {
@@ -43,7 +60,7 @@ Item {
         id: scroller
         anchors.fill: parent
         contentWidth: Math.max(width, page.minimumWidth)
-        contentHeight: Math.max(height, body.implicitHeight + Theme.pad * 2.2)
+        contentHeight: Math.max(height, body.implicitHeight + Theme.pad * 2)
         boundsBehavior: Flickable.StopAtBounds
         clip: true
         interactive: contentHeight > height || contentWidth > width
@@ -55,7 +72,7 @@ Item {
         x: Theme.pad
         y: Theme.pad * 1.2
         width: scroller.contentWidth - Theme.pad * 2
-        height: scroller.contentHeight - Theme.pad * 2.2
+        height: scroller.contentHeight - Theme.pad * 2
         spacing: Theme.gap
 
         RowLayout {
@@ -64,14 +81,14 @@ Item {
 
             ColumnLayout {
                 Layout.fillWidth: true
-                Layout.minimumWidth: page.unit * 6
+                Layout.minimumWidth: page.headingMinimum
                 spacing: 0
                 KText {
                     objectName: "periodHeading"
                     property bool elidable: true
                     Layout.fillWidth: true
                     text: page.logic.periodLabel
-                    font.pointSize: Theme.size * 1.6
+                    font.pointSize: Theme.titleText
                     font.bold: true
                     elide: Text.ElideRight
                 }
@@ -79,12 +96,12 @@ Item {
             KField {
                 id: search
                 objectName: "searchField"
-                Layout.preferredWidth: page.unit * 11
+                Layout.preferredWidth: page.searchWidth
                 placeholderText: "Search"
                 onTextChanged: searchDelay.restart()
                 Timer {
                     id: searchDelay
-                    interval: 250
+                    interval: page.searchDelayMilliseconds
                     onTriggered: {
                         page.logic.search = search.text;
                         page.logic.load();
@@ -114,7 +131,7 @@ Item {
                 objectName: "deleteButton"
                 text: "Delete…"
                 glyph: "edit-delete"
-                // A search narrows the view; this button always covers the whole period.
+                // A search narrows the view. This button always covers the whole period.
                 enabled: page.hasRecords && search.text === ""
                 onClicked: deleteDialog.open()
             }
@@ -142,7 +159,7 @@ Item {
         // Chart
         KCard {
             Layout.fillWidth: true
-            visible: page.chartShown
+            visible: page.hasRecords
             title: page.summary.single ? "Day" : "Focused time per day"
             actionText: page.summary.single && historyStrip.zoomed ? "Whole day" : ""
             actionName: "zoomResetButton"
@@ -174,8 +191,8 @@ Item {
             id: chartDivider
             objectName: "chartDivider"
             Layout.fillWidth: true
-            Layout.preferredHeight: Math.round(page.unit * 0.6)
-            visible: page.chartShown && !page.summary.single
+            Layout.preferredHeight: page.dividerHeight
+            visible: page.hasRecords && !page.summary.single
             activeFocusOnTab: true
             Accessible.role: Accessible.Splitter
             Accessible.name: "Chart height"
@@ -184,7 +201,7 @@ Item {
 
             Rectangle {
                 anchors.centerIn: parent
-                width: Math.round(page.unit * 3)
+                width: page.handleWidth
                 height: 4
                 radius: 2
                 color: handle.pressed || handle.containsMouse || chartDivider.activeFocus ? Theme.accent : Theme.strongBorder
@@ -214,38 +231,29 @@ Item {
         Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
-            Layout.preferredHeight: page.unit * 11
-            Layout.minimumHeight: page.unit * 11
+            Layout.preferredHeight: page.listsHeight
+            Layout.minimumHeight: page.listsHeight
 
             RowLayout {
                 anchors.fill: parent
                 visible: page.hasRecords
                 spacing: Theme.gap
+                uniformCellSizes: true
 
                 // Apps
                 KCard {
                     id: appsCard
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.preferredWidth: 1
                     visible: page.wide || page.view === 0
-                    padding: Math.round(page.unit * 0.45)
+                    padding: Theme.smallGap
 
                     readonly property int appColumn: page.unit * 10
                     // Wide enough for the longest time, such as 19h 27m, at any text size.
                     readonly property int timeColumn: Math.round(page.unit * 5.8)
                     readonly property int toggleColumn: Math.round(page.unit * 1.6)
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        visible: !page.wide
-                        KSegmented {
-                            options: [{ name: "viewApps", text: "Apps" }, { name: "viewTimeline", text: "Timeline" }]
-                            current: page.view
-                            onChosen: function (index) { page.view = index; }
-                        }
-                        Item { Layout.fillWidth: true }
-                    }
+                    ViewSwitch {}
                     KText {
                         visible: page.wide
                         text: "Apps"
@@ -256,14 +264,14 @@ Item {
                         id: totalsHeader
                         Layout.fillWidth: true
                         // Rows end before the scroll bar, so the headings do too.
-                        Layout.rightMargin: totalsBar.width + 4
+                        Layout.rightMargin: totalsBar.width + page.barRoom
                         spacing: Theme.gap
                         Item { Layout.preferredWidth: appsCard.toggleColumn }
                         KText {
                             Layout.preferredWidth: appsCard.appColumn + appsCard.toggleColumn + Theme.gap
                             text: "App"
                             color: Theme.muted
-                            font.pointSize: Theme.size * 0.9
+                            font.pointSize: Theme.smallText
                         }
                         Item { Layout.fillWidth: true }
                         KText {
@@ -271,7 +279,7 @@ Item {
                             Layout.preferredWidth: appsCard.timeColumn
                             text: "Focused"
                             color: Theme.muted
-                            font.pointSize: Theme.size * 0.9
+                            font.pointSize: Theme.smallText
                             horizontalAlignment: Text.AlignRight
                         }
                         KText {
@@ -279,7 +287,7 @@ Item {
                             Layout.preferredWidth: appsCard.timeColumn
                             text: "Idle"
                             color: Theme.muted
-                            font.pointSize: Theme.size * 0.9
+                            font.pointSize: Theme.smallText
                             horizontalAlignment: Text.AlignRight
                         }
                     }
@@ -296,7 +304,7 @@ Item {
                         Layout.fillHeight: true
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
-                        model: backend.totals
+                        model: page.logic.totals
                         T.ScrollBar.vertical: KScrollBar { id: totalsBar; objectName: "totalsBar" }
                         delegate: Item {
                             id: row
@@ -313,15 +321,15 @@ Item {
                             readonly property bool isApp: kind === "app"
 
                             objectName: isApp ? "appRow_" + app : "titleRow_" + app
-                            width: totals.width - totalsBar.width - 4
-                            height: Math.round(page.unit * 2)
+                            width: totals.width - totalsBar.width - page.barRoom
+                            height: page.totalRowHeight
 
                             Rectangle {
                                 anchors.bottom: parent.bottom
                                 width: parent.width
                                 height: 1
                                 color: Theme.border
-                                opacity: 0.6
+                                opacity: page.rowLineOpacity
                             }
                             ColumnLayout {
                                 anchors.fill: parent
@@ -345,7 +353,7 @@ Item {
                                             implicitWidth: appsCard.toggleColumn
                                             implicitHeight: appsCard.toggleColumn
                                             Accessible.name: row.expanded ? "Hide titles" : "Show titles"
-                                            onClicked: backend.totals.toggle(row.app)
+                                            onClicked: page.logic.totals.toggle(row.app)
                                         }
                                     }
                                     Item {
@@ -359,6 +367,7 @@ Item {
                                         }
                                     }
                                     KText {
+                                        id: rowLabel
                                         objectName: "rowLabel"
                                         property bool elidable: true
                                         // A title takes the space of the bar as well.
@@ -370,17 +379,17 @@ Item {
                                         HoverHandler { id: labelHover }
                                         KToolTip {
                                             text: row.label
-                                            visible: parent.truncated && labelHover.hovered
+                                            visible: rowLabel.truncated && labelHover.hovered
                                         }
                                     }
                                     Item {
                                         visible: row.isApp
                                         Layout.fillWidth: true
-                                        implicitHeight: 8
+                                        implicitHeight: page.shareBarHeight
                                         Rectangle {
                                             width: row.share > 0 ? Math.max(height, parent.width * row.share) : 0
                                             height: parent.height
-                                            radius: 4
+                                            radius: height / 2
                                             color: Theme.seriesColor(row.slot)
                                         }
                                     }
@@ -410,9 +419,8 @@ Item {
                     id: timelineCard
                     Layout.fillWidth: true
                     Layout.fillHeight: true
-                    Layout.preferredWidth: 1
                     visible: page.wide || page.view === 1
-                    padding: Math.round(page.unit * 0.45)
+                    padding: Theme.smallGap
 
                     // Wide enough for two times with AM and PM.
                     readonly property bool twelve: page.summary.picture.twelve === true
@@ -421,16 +429,7 @@ Item {
                     readonly property int durationColumn: Math.round(page.unit * 4.6)
                     readonly property int deleteColumn: Math.round(page.unit * 1.7)
 
-                    RowLayout {
-                        Layout.fillWidth: true
-                        visible: !page.wide
-                        KSegmented {
-                            options: [{ name: "viewApps", text: "Apps" }, { name: "viewTimeline", text: "Timeline" }]
-                            current: page.view
-                            onChosen: function (index) { page.view = index; }
-                        }
-                        Item { Layout.fillWidth: true }
-                    }
+                    ViewSwitch {}
                     KText {
                         visible: page.wide
                         text: "Timeline"
@@ -444,7 +443,7 @@ Item {
                         Layout.fillHeight: true
                         clip: true
                         boundsBehavior: Flickable.StopAtBounds
-                        model: backend.timeline
+                        model: page.logic.timeline
                         reuseItems: true
                         T.ScrollBar.vertical: KScrollBar { id: timelineBar; objectName: "timelineBar" }
                         section.property: "day"
@@ -453,9 +452,9 @@ Item {
                             text: section
                             font.bold: true
                             color: Theme.muted
-                            leftPadding: Math.round(page.unit * 0.4)
-                            topPadding: Math.round(page.unit * 0.6)
-                            bottomPadding: Math.round(page.unit * 0.2)
+                            leftPadding: Theme.smallGap
+                            topPadding: Theme.mediumGap
+                            bottomPadding: Theme.hairGap
                         }
                         delegate: Item {
                             id: line
@@ -483,16 +482,15 @@ Item {
                             }
 
                             objectName: "entry"
-                            width: timeline.width - timelineBar.width - 4
-                            height: Math.round(page.unit * 2.8)
+                            width: timeline.width - timelineBar.width - page.barRoom
+                            height: page.entryRowHeight
 
                             HoverHandler { id: hover }
                             TapHandler {
                                 acceptedButtons: Qt.RightButton
                                 onTapped: {
                                     page.logic.entry = line.chosen();
-                                    entryMenu.marked = backend.hasMarks(line.startTime, line.endTime);
-                                    entryMenu.popup();
+                                    entryMenu.openFor(line.startTime, line.endTime);
                                 }
                             }
                             Rectangle {
@@ -503,16 +501,16 @@ Item {
                             // The app's color along the left edge.
                             Rectangle {
                                 x: 1
-                                y: 4
-                                width: 3
-                                height: parent.height - 8
-                                radius: 2
+                                y: Theme.inset
+                                width: page.colorBarWidth
+                                height: parent.height - Theme.inset * 2
+                                radius: width / 2
                                 color: Theme.seriesColor(line.slot)
-                                opacity: line.idle ? 0.38 : 1
+                                opacity: line.idle ? Theme.idleOpacity : 1
                             }
                             RowLayout {
                                 anchors.fill: parent
-                                anchors.leftMargin: Math.round(page.unit * 0.55)
+                                anchors.leftMargin: Theme.mediumGap
                                 spacing: Theme.gap
 
                                 KText {
@@ -549,7 +547,7 @@ Item {
                                         Layout.fillWidth: true
                                         text: line.app
                                         color: Theme.muted
-                                        font.pointSize: Theme.size * 0.9
+                                        font.pointSize: Theme.smallText
                                         elide: Text.ElideRight
                                     }
                                 }
@@ -589,8 +587,8 @@ Item {
                     Layout.alignment: Qt.AlignHCenter
                     name: search.text === "" ? "view-history" : "edit-find"
                     color: Theme.muted
-                    implicitWidth: page.unit * 3
-                    implicitHeight: page.unit * 3
+                    implicitWidth: page.emptyIconSize
+                    implicitHeight: page.emptyIconSize
                 }
                 KText {
                     objectName: "emptyLabel"
@@ -616,36 +614,11 @@ Item {
         logic: page.logic
     }
 
-    KMenu {
+    MarkMenu {
         id: entryMenu
-        property bool marked: false
+        logic: page.logic
+        onTimesRequested: function (start, end) { timesDialog.openFor(start, end); }
 
-        KMenuItem {
-            objectName: "entryHereMenuItem"
-            text: "I was here"
-            glyph: "user-online"
-            onTriggered: page.logic.mark(page.logic.entry.startTime, page.logic.entry.endTime, "here")
-        }
-        KMenuItem {
-            objectName: "entryAwayMenuItem"
-            text: "I was away"
-            glyph: "user-away"
-            onTriggered: page.logic.mark(page.logic.entry.startTime, page.logic.entry.endTime, "away")
-        }
-        KMenuItem {
-            objectName: "entryTimesMenuItem"
-            text: "Choose times…"
-            glyph: "clock"
-            onTriggered: timesDialog.openFor(page.logic.entry.startTime, page.logic.entry.endTime)
-        }
-        KMenuItem {
-            objectName: "entryRemoveMarkMenuItem"
-            text: "Remove mark"
-            glyph: "edit-delete"
-            visible: entryMenu.marked
-            height: visible ? implicitHeight : 0
-            onTriggered: page.logic.unmark(page.logic.entry.startTime, page.logic.entry.endTime)
-        }
         KMenuSeparator {}
         KMenuItem {
             objectName: "excludeAppMenuItem"
@@ -743,7 +716,7 @@ Item {
     component IdleBadge: Rectangle {
         property string text: "Idle"
 
-        implicitWidth: label.implicitWidth + Math.round(Theme.unit * 0.7)
+        implicitWidth: label.implicitWidth + Theme.gap
         implicitHeight: label.implicitHeight
         radius: height / 2
         color: Theme.warnSoft
@@ -753,7 +726,7 @@ Item {
             anchors.centerIn: parent
             text: parent.text
             color: Theme.warn
-            font.pointSize: Theme.size * 0.9
+            font.pointSize: Theme.smallText
         }
     }
 
@@ -766,14 +739,14 @@ Item {
         property int current: 0
         signal chosen(int index)
 
-        implicitWidth: row.implicitWidth + 6
+        implicitWidth: choices.implicitWidth + 6
         implicitHeight: Theme.control
         radius: Theme.smallRadius + 2
         color: Theme.raised
         border.color: Theme.border
 
         Row {
-            id: row
+            id: choices
             anchors.centerIn: parent
             spacing: 2
             Repeater {
@@ -784,7 +757,7 @@ Item {
                     required property int index
                     readonly property bool selected: segmented.current === index
                     objectName: modelData.name
-                    implicitWidth: label.implicitWidth + Math.round(Theme.unit * 1.4)
+                    implicitWidth: label.implicitWidth + Theme.pad * 2
                     implicitHeight: segmented.height - 6
                     hoverEnabled: true
                     Accessible.name: modelData.text
@@ -801,7 +774,7 @@ Item {
                     background: Rectangle {
                         radius: Theme.smallRadius
                         color: option.selected ? Theme.surface : option.hovered ? Theme.hover : "transparent"
-                        border.width: option.visualFocus ? 2 : 1
+                        border.width: option.visualFocus ? Theme.focusBorder : 1
                         border.color: option.visualFocus ? Theme.accent : option.selected ? Theme.strongBorder : "transparent"
                     }
                 }
@@ -809,9 +782,19 @@ Item {
         }
     }
 
+    component ViewSwitch: RowLayout {
+        Layout.fillWidth: true
+        visible: !page.wide
+        KSegmented {
+            options: [{ name: "viewApps", text: "Apps" }, { name: "viewTimeline", text: "Timeline" }]
+            current: page.view
+            onChosen: function (index) { page.view = index; }
+        }
+        Item { Layout.fillWidth: true }
+    }
+
     component KMenuSeparator: T.MenuSeparator {
-        implicitWidth: 100
-        implicitHeight: 9
+        implicitHeight: Theme.inset * 2 + 1
         contentItem: Item {
             Rectangle {
                 anchors.centerIn: parent

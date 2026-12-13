@@ -19,7 +19,7 @@ Time Tracker records which apps you use and for how long, so you can see where y
 
 ## Install
 
-Download `time-tracker.appimage` from the newest release, make it executable and run it. Time Tracker needs KDE Plasma 6 on Wayland, Python 3 with PySide6 (`python3-pyside6` on Fedora) and libseccomp. It is tested on Fedora.
+Download `time-tracker.appimage` from the newest release, make it executable and run it. Time Tracker needs KDE Plasma 6 on Wayland and libseccomp, which most distributions include. Python and Qt are inside the AppImage. It is tested on Fedora.
 
 ```sh
 chmod +x time-tracker.appimage
@@ -28,14 +28,14 @@ chmod +x time-tracker.appimage
 
 Turn on **Launch at login** in Settings to record after every sign-in. **Desktop widget** adds a small widget to the top right of the rightmost screen, and you can move it like any other Plasma widget.
 
-Keep the file in one place, such as `~/AppImages`. If you move it, turn both settings off and on again. To remove Time Tracker, turn both settings off and delete the file.
+Keep the file in one place, such as `~/AppImages`. If you move it, turn both settings off and on again. To remove Time Tracker, turn both settings off and delete the file. Records and settings stay in `~/.local/share/time-tracker/` and `~/.config/time-tracker/` until you delete them.
 
 ## Features
 
 **Your day**
 
 - The Today page shows the window in front, the day as a colored bar, the apps you used and your other open windows.
-- Time without mouse or keyboard input counts as idle. After an hour it counts as away, and no app gets the credit.
+- Time without mouse or keyboard input counts as idle. By default, after an hour it counts as away, and no app gets the credit.
 - Hold Ctrl and scroll over the bar to zoom into it. Right-click a block to say that you were here or away.
 
 **History**
@@ -63,7 +63,9 @@ Records are one CSV file per day in `~/.local/share/time-tracker/`.
 ./build.sh
 ```
 
-The AppImage is written to `build/time-tracker.appimage`. The first build downloads the AppImage tools and checks them against fixed checksums. The unit tests run with `python3 -m unittest discover -s tests`.
+The AppImage is written to `build/time-tracker.appimage`. The first build downloads Python, Qt and the AppImage tools at fixed versions and checks them against fixed checksums.
+
+`tests/run.py` builds the AppImage and runs every test in a hidden desktop of its own, which needs a KDE Plasma system. It takes about 40 minutes, mostly waiting for real delays. `tests/run.py unit` runs the unit tests alone.
 
 ## Contributing
 
@@ -71,4 +73,4 @@ If you find a bug or have an idea for a feature, please open an issue. Code cont
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The AppImage also contains Python under the [PSF license](https://docs.python.org/3/license.html) and Qt under the [LGPL 3.0](https://www.gnu.org/licenses/lgpl-3.0.html). Their license texts are inside it.

@@ -1,13 +1,19 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Templates as T
 
 T.ComboBox {
     id: control
 
-    implicitWidth: Theme.unit * 10
+    readonly property int usualWidth: Theme.unit * 10
+    readonly property int arrowRoom: Math.round(Theme.unit * 1.8)
+    readonly property int arrowSize: Math.round(Theme.unit * 0.85)
+    readonly property int tallestList: Theme.unit * 16
+
+    implicitWidth: usualWidth
     implicitHeight: Theme.control
-    leftPadding: Math.round(Theme.unit * 0.65)
-    rightPadding: Math.round(Theme.unit * 1.8)
+    leftPadding: Theme.mediumGap
+    rightPadding: arrowRoom
     font.pointSize: Theme.size
     hoverEnabled: true
 
@@ -22,13 +28,13 @@ T.ComboBox {
     background: Rectangle {
         radius: Theme.smallRadius
         color: control.hovered ? Theme.raised : Theme.surface
-        border.width: control.visualFocus ? 2 : 1
+        border.width: control.visualFocus ? Theme.focusBorder : 1
         border.color: control.visualFocus || control.popup.visible ? Theme.accent : Theme.strongBorder
     }
     indicator: KIcon {
-        x: control.width - width - Math.round(Theme.unit * 0.55)
+        x: control.width - width - Theme.mediumGap
         y: Math.round((control.height - height) / 2)
-        width: Math.round(Theme.unit * 0.85)
+        width: control.arrowSize
         height: width
         name: "arrow-down"
         color: Theme.muted
@@ -44,7 +50,7 @@ T.ComboBox {
         highlighted: control.highlightedIndex === index
         hoverEnabled: true
         contentItem: Text {
-            leftPadding: Math.round(Theme.unit * 0.45)
+            leftPadding: Theme.smallGap
             text: option.text
             color: Theme.text
             font.pointSize: Theme.size
@@ -57,11 +63,11 @@ T.ComboBox {
         }
     }
     popup: T.Popup {
-        y: control.height + 3
+        y: control.height + Theme.inset
         width: control.width
-        height: Math.min(contentItem.implicitHeight + topPadding + bottomPadding, Theme.unit * 16)
-        padding: 4
-        margins: 6
+        height: Math.min(contentItem.implicitHeight + topPadding + bottomPadding, control.tallestList)
+        padding: Theme.inset
+        margins: Theme.popupMargin
         contentItem: ListView {
             clip: true
             implicitHeight: contentHeight

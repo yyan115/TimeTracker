@@ -18,7 +18,7 @@ from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
-from . import APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, VERSION, config, history, integration, store
+from . import APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, STATE_LABELS, VERSION, config, history, integration, store
 from .apps import AppIcons, update_colors
 from .engine import DESKTOP, without_app
 
@@ -33,7 +33,7 @@ SCHEME_PROPERTY = "KDE_COLOR_SCHEME_PATH"  # Read by KDE's styles and icons.
 
 
 def palette_from(path):
-    """A Qt palette from a KDE colour scheme file, or None if it cannot be read."""
+    """A Qt palette from a KDE color scheme file, or None if it cannot be read."""
     parser = configparser.RawConfigParser(strict=False, interpolation=None)
     parser.optionxform = str
     try:
@@ -124,7 +124,7 @@ class Appearance(QObject):
             self.application.setPalette(palette)
         elif self.application.property(SCHEME_PROPERTY):
             self.application.setProperty(SCHEME_PROPERTY, None)
-            self.application.setPalette(QPalette())  # Back to the desktop's colours.
+            self.application.setPalette(QPalette())  # Back to the desktop's colors.
 
     def _font(self):
         font = QFont(self.base_font)
@@ -149,6 +149,10 @@ class Appearance(QObject):
     @Property(float, notify=changed)
     def zoom(self):
         return self._zoom
+
+    @Property(int, constant=True)
+    def wheelStep(self):
+        return WHEEL_STEP
 
     @Property(float, notify=changed)
     def fontSize(self):
@@ -232,6 +236,12 @@ ICON = Path(__file__).parent / "icon.svg"
 COLOR_DAYS = 30  # Records that decide which apps get a chart color.
 COLOR_SECONDS = 60.0
 TODAY_APPS = 8
+SHORTEST_STRIP_HOURS = 4
+MOST_TICKS = 8  # Hour labels under the day strip.
+# A recorder of an older version is given this long to stop.
+STOP_CHECKS = 50
+STOP_CHECK_SECONDS = 0.1
+ACTIVATE_MILLISECONDS = 3000  # For the window that is already open to come forward.
 
 
 def _plain_look(name):
@@ -395,7 +405,7 @@ class Backend(QObject):
         self._totals = TotalsModel(self._decorate, self)
         self._known = {"apps": {}, "titles": {}}
         with contextlib.suppress(OSError):
-            store.prune_marks(config.data_dir())  # The recorder never writes the marks, so this is the only writer.
+            store.prune_marks(config.data_dir())  # The recorder only reads the marks.
 
     def _today(self):
         return config.logical_date(datetime.now(), config.load()["dayStart"])
@@ -415,6 +425,19 @@ class Backend(QObject):
     @Property(str, constant=True)
     def privatePhrase(self):
         return config.PRIVATE_PHRASE
+
+    # Limits of the settings, so that the window does not take what would be dropped.
+    @Property(int, constant=True)
+    def mostReminders(self):
+        return config.MAX_REMINDERS
+
+    @Property(int, constant=True)
+    def longestReminder(self):
+        return config.MAX_REMINDER_MINUTES
+
+    @Property(int, constant=True)
+    def longestPhrase(self):
+        return config.MAX_PHRASE
 
     # Icons and colors of apps
 
@@ -454,14 +477,16 @@ class Backend(QObject):
         result = {"segments": [], "ticks": [], "from": 0, "to": 0, "begins": begins, "marks": [], "twelve": twelve}
         if not stretches:
             return result
-        first = stretches[0]["at"] // 3600
-        last = -(-max(s["at"] + s["seconds"] for s in stretches) // 3600)
-        # At least four hours, so that a short record does not fill the strip.
-        last = max(last, first + 4)
-        step = max(1, -(-(last - first) // 8))
+        hour_seconds = history.HOUR_SECONDS
+        first = stretches[0]["at"] // hour_seconds
+        last = -(-max(s["at"] + s["seconds"] for s in stretches) // hour_seconds)
+        # A short record does not fill the strip.
+        last = max(last, first + SHORTEST_STRIP_HOURS)
+        step = max(1, -(-(last - first) // MOST_TICKS))
         result.update({
-            "from": first * 3600, "to": last * 3600,
-            "ticks": [{"at": hour * 3600, "label": at_time(hour * 3600)} for hour in range(first, last + 1, step)],
+            "from": first * hour_seconds, "to": last * hour_seconds,
+            "ticks": [{"at": hour * hour_seconds, "label": at_time(hour * hour_seconds)}
+                      for hour in range(first, last + 1, step)],
             "segments": [{"at": s["at"], "seconds": s["seconds"], "app": s["app"], "input": s["input"],
                           "state": s["state"],
                           "slot": -1 if s["state"] == history.AWAY else self._slots.get(s["app"], -1),
@@ -557,7 +582,8 @@ class Backend(QObject):
                 return status
         except integration.Unavailable:
             pass
-        return {"state": "stopped", "paused": config.load_paused(), "current": None, "problem": ""}
+        return {"state": "stopped", "stateLabel": STATE_LABELS["stopped"], "paused": config.load_paused(),
+                "current": None, "problem": ""}
 
     @Slot(result="QVariantMap")
     def now(self):
@@ -645,7 +671,7 @@ class Backend(QObject):
             count = history.export(history.load(config.data_dir(), key, self._today(), search), path)
         except OSError as error:
             return {"ok": False, "message": f"Export failed. {error}"}
-        return {"ok": True, "message": f"Exported {count} rows to {path}"}
+        return {"ok": True, "message": f"Exported {count} {'row' if count == 1 else 'rows'} to {path}."}
 
     @Slot(str, result="QVariantMap")
     def deletePeriod(self, key):
@@ -659,7 +685,7 @@ class Backend(QObject):
         except (integration.Unavailable, OSError) as error:
             return {"ok": False, "message": f"Delete failed. {error}"}
         store.prune_marks(config.data_dir())
-        return {"ok": True, "message": f"Deleted records for {removed} {'day' if removed == 1 else 'days'}"}
+        return {"ok": True, "message": f"Deleted records for {removed} {'day' if removed == 1 else 'days'}."}
 
     # Marks
 
@@ -671,11 +697,13 @@ class Backend(QObject):
         except integration.Unavailable:
             pass
 
-    @Slot(int, int, str, result="QVariantMap")
+    # Moments are taken as float, because Qt's int ends in 2038.
+    @Slot(float, float, str, result="QVariantMap")
     def addMark(self, start, end, kind):
         """Marks a time range as present or away. The range is widened to whole minutes."""
-        start -= start % 60
-        end += -end % 60
+        start, end = int(start), int(end)
+        start -= start % history.MINUTE_SECONDS
+        end += -end % history.MINUTE_SECONDS
         try:
             store.add_mark(config.data_dir(), start, end, kind)
         except (ValueError, OSError) as error:
@@ -683,21 +711,22 @@ class Backend(QObject):
         self._marks_changed()
         return {"ok": True, "message": ""}
 
-    @Slot(int, int, result=bool)
+    @Slot(float, float, result=bool)
     def hasMarks(self, start, end):
         """Whether a time range touches a mark."""
-        return bool(store.marks_around(config.data_dir(), start, end))
+        return bool(store.marks_around(config.data_dir(), int(start), int(end)))
 
-    @Slot(int, int, result="QVariantMap")
+    @Slot(float, float, result="QVariantMap")
     def removeMarks(self, start, end):
         """Removes every mark that touches a time range."""
         try:
             found = [store.remove_mark(config.data_dir(), m.start, m.end, m.kind)
-                     for m in store.marks_around(config.data_dir(), start, end)]
+                     for m in store.marks_around(config.data_dir(), int(start), int(end))]
         except OSError as error:
             return {"ok": False, "message": f"The mark was not removed. {error}"}
         self._marks_changed()
-        return {"ok": bool(found), "message": "" if found else "The mark no longer exists"}
+        removed = any(found)
+        return {"ok": removed, "message": "" if removed else "The mark no longer exists."}
 
     # Times of day
 
@@ -705,7 +734,7 @@ class Backend(QObject):
     def twelveHours(self, setting):
         return config.twelve_hours(setting)
 
-    @Slot(int, result="QVariantMap")
+    @Slot(float, result="QVariantMap")
     def timeField(self, stamp):
         """The text and period of a time field for a moment, and the date it falls on."""
         moment = datetime.fromtimestamp(stamp)
@@ -738,13 +767,13 @@ class Backend(QObject):
         try:
             if integration.running():
                 found = integration.call("DeleteEntry", json.dumps({"start": start, "app": app, "title": title}),
-                                    timeout=30000)
+                                    timeout=integration.DELETE_MILLISECONDS)
             else:
                 day = store.find_row(config.data_dir(), start, app, title)
                 found = day is not None and store.delete_row(config.data_dir(), day, start, app, title)
         except (integration.Unavailable, OSError) as error:
             return {"ok": False, "message": f"Delete failed. {error}"}
-        return {"ok": bool(found), "message": "Entry deleted" if found else "The entry no longer exists"}
+        return {"ok": bool(found), "message": "Entry deleted." if found else "The entry no longer exists."}
 
     # Choosing apps and titles
 
@@ -800,9 +829,9 @@ class Backend(QObject):
         phrase = phrase.strip()
         values = config.load()
         if not phrase:
-            return {"ok": False, "message": "Nothing to exclude"}
+            return {"ok": False, "message": "Nothing to exclude."}
         if any(phrase.casefold() == existing.casefold() for existing in values["excluded"]):
-            return {"ok": True, "message": f"Already in Excluded titles: {phrase}"}
+            return {"ok": True, "message": f"Already in Excluded titles: {phrase}."}
         values["excluded"].append(phrase)
         result = self.saveSettings(values)
         if not result["ok"]:
@@ -879,7 +908,7 @@ def _activate_running_instance():
         return False
     message = QDBusMessage.createMethodCall(APP_SERVICE, APP_PATH, APP_SERVICE, "Activate")
     message.setArguments([os.environ.get("XDG_ACTIVATION_TOKEN", "")])
-    bus.call(message, QDBus.CallMode.Block, 3000)
+    bus.call(message, QDBus.CallMode.Block, ACTIVATE_MILLISECONDS)
     return True
 
 
@@ -887,10 +916,10 @@ def _restart_outdated_recorder():
     try:
         if integration.running() and json.loads(integration.call("Status")).get("version") != VERSION:
             integration.call("Quit")
-            for _ in range(50):
+            for _ in range(STOP_CHECKS):
                 if not integration.running():
                     break
-                time.sleep(0.1)
+                time.sleep(STOP_CHECK_SECONDS)
     except (integration.Unavailable, ValueError):
         pass
 
@@ -926,6 +955,7 @@ def new_application():
     os.environ["QT_QPA_PLATFORMTHEME"] = "xdgdesktopportal"
     application = QApplication(sys.argv[:1])
     del os.environ["QT_QPA_PLATFORMTHEME"]  # Programs started from the window choose their own.
+    config.english_dates()
     return application
 
 
@@ -935,8 +965,7 @@ def create(application):
     engine.addImageProvider("icon", IconProvider())
     backend = Backend(engine)
     appearance = Appearance(application, engine)
-    engine.rootContext().setContextProperty("backend", backend)
-    engine.rootContext().setContextProperty("appearance", appearance)
+    engine.setInitialProperties({"backend": backend, "appearance": appearance})
     engine.load(QUrl.fromLocalFile(str(QML / "Main.qml")))
     if engine.rootObjects():
         engine.rootObjects()[0].installEventFilter(appearance)
@@ -956,6 +985,9 @@ def configure(application):
 def run():
     application = new_application()
     configure(application)
+    if not QDBusConnection.sessionBus().isConnected():
+        print("The session bus is unavailable.", file=sys.stderr)
+        return 1
     if _activate_running_instance():
         return 0
     try:

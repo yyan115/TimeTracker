@@ -66,8 +66,10 @@ def without_app(title, app):
     for separator in APP_SEPARATORS:
         head, found, tail = title.rpartition(separator)
         last = tail.casefold().strip()
-        # "Mozilla Firefox" names the app "Firefox", as does "Firefox Web Browser".
-        if found and (last == name or last.endswith(" " + name) or last.split()[-1:] == name.split()[:1]):
+        words = last.split()
+        # "Mozilla Firefox" names the app "Firefox" and the app "Firefox Web Browser".
+        maker_and_app = len(words) > 1 and words[-1] == name.split()[0]
+        if found and (last == name or last.endswith(" " + name) or maker_and_app):
             return head.rstrip()
     return title
 
@@ -89,6 +91,8 @@ DESKTOP = "Desktop"
 ANIMATION_SECONDS = 3.0
 # A longer pause between ticks means the computer was suspended or stalled.
 GAP_SECONDS = 15.0
+# A clock set back by more than this also ends the row.
+BACKWARD_SECONDS = 2.0
 CHECKPOINT_SECONDS = 5.0
 
 
@@ -104,7 +108,7 @@ class Window:
 
 
 class Engine:
-    def __init__(self, writer, settings, paused=False, on_final=None, on_reopen=None):
+    def __init__(self, writer, settings, paused=False):
         self.writer = writer
         self.settings = settings
         self.paused = paused
@@ -114,8 +118,6 @@ class Engine:
         self.windows = None
         self.current = None
         self.day = None
-        self.on_final = on_final or (lambda day, row: None)
-        self.on_reopen = on_reopen or (lambda day, row: None)
         self._window_id = ""
         self._title_changed = 0.0
         self._last_tick = None
@@ -159,8 +161,6 @@ class Engine:
         self.writer.put(self.day, before)
         live = self.writer.mark_no_input(since)
         if live is not None:
-            if live.start > before.start:  # The row was split.
-                self.on_final(self.day, replace(before, end=live.start))
             self.current = replace(live, end=max(live.end, int(now)))
         self.update(now)
 
@@ -169,7 +169,7 @@ class Engine:
         self.update(now)
 
     def tick(self, now):
-        if self._last_tick is not None and (now - self._last_tick > GAP_SECONDS or now < self._last_tick - 2):
+        if self._last_tick is not None and not -BACKWARD_SECONDS <= now - self._last_tick <= GAP_SECONDS:
             self._close(self._last_tick)
         self._last_tick = now
         self.update(now)
@@ -179,9 +179,6 @@ class Engine:
 
     def close_row(self, now):
         """Completes the row being recorded. The next update starts a new one."""
-        self._close(now)
-
-    def shutdown(self, now):
         self._close(now)
 
     def drop_current(self):
@@ -207,7 +204,10 @@ class Engine:
         """The app and title to show or save for a window."""
         if window is None or window.shell:
             return DESKTOP, ""
-        if is_excluded(self.settings["excluded"], window.title, window.app, window.app_id):
+        # With a damaged settings file no title is saved, as any of them may have been excluded.
+        hidden = self.settings.get("damaged") or is_excluded(self.settings["excluded"], window.title, window.app,
+                                                             window.app_id)
+        if hidden:
             return window.app, ""
         return window.app, normalize_title(window.title)
 
@@ -273,7 +273,6 @@ class Engine:
         self._window_id = window_id
         previous = self.writer.reopen(self.day, row)
         if previous is not None:
-            self.on_reopen(self.day, previous)
             row = replace(previous, end=row.start)
         self.current = row
         self.writer.put(self.day, row)
@@ -288,7 +287,6 @@ class Engine:
             return
         self.writer.put(self.day, row)
         self.writer.finish(self.day)
-        self.on_final(self.day, row)
 
 
 # Daily time limits

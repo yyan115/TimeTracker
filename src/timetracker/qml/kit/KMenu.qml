@@ -4,10 +4,12 @@ import QtQuick.Templates as T
 T.Menu {
     id: menu
 
-    implicitWidth: Theme.unit * 13
+    readonly property int usualWidth: Theme.unit * 13
+
+    implicitWidth: usualWidth
     implicitHeight: contentItem.implicitHeight + topPadding + bottomPadding
-    padding: 4
-    margins: 6
+    padding: Theme.inset
+    margins: Theme.popupMargin
     delegate: KMenuItem {}
 
     contentItem: ListView {

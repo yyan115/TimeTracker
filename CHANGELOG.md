@@ -13,4 +13,4 @@ All notable changes to Time Tracker are listed here. The format follows [Keep a 
 - A desktop widget for Plasma with the recording state, the top apps, Pause and Open.
 - Recording hours for each weekday, the start of the day, daily reminders for an app or a title, automatic deletion of old records, excluded titles and hidden private windows for Firefox and Zen.
 - Light and dark themes, text size from 70% to 200% and 12 or 24-hour times.
-- One AppImage that uses the system's Python 3 and PySide6.
+- One AppImage with its own Python and Qt, so that a system update does not affect it.

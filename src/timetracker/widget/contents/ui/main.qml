@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -10,17 +11,19 @@ import org.kde.plasma.plasmoid
 PlasmoidItem {
     id: entry
 
-    property string screen: ""
-    readonly property string folder: Qt.resolvedUrl(".").toString().replace("file://", "")
+    property string screenFile: ""
+    readonly property string folder: decodeURIComponent(Qt.resolvedUrl(".").toString().replace("file://", ""))
+    // Quoted for the shell, whatever characters the path holds.
+    readonly property string namePath: "'" + (folder + "screen").replace(/'/g, "'\\''") + "'"
 
     preferredRepresentation: fullRepresentation
 
     P5Support.DataSource {
         engine: "executable"
-        connectedSources: ["cat -- \"" + decodeURIComponent(entry.folder) + "screen\" 2>/dev/null"]
+        connectedSources: ["cat -- " + entry.namePath + " 2>/dev/null"]
         onNewData: function (source, data) {
             if (data["exit code"] === 0 && data.stdout) {
-                entry.screen = data.stdout.trim();
+                entry.screenFile = data.stdout.trim();
             }
             disconnectSource(source);
         }
@@ -31,6 +34,6 @@ PlasmoidItem {
         Layout.minimumHeight: Kirigami.Units.gridUnit * 13
         Layout.preferredWidth: Kirigami.Units.gridUnit * 20
         Layout.preferredHeight: Kirigami.Units.gridUnit * 17
-        source: entry.screen === "" ? "" : Qt.resolvedUrl(entry.screen)
+        source: entry.screenFile === "" ? "" : Qt.resolvedUrl(entry.screenFile)
     }
 }

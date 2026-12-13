@@ -25,12 +25,12 @@ Rectangle {
         id: column
         anchors.fill: parent
         anchors.margins: card.padding
-        spacing: Math.round(Theme.unit * 0.35)
+        spacing: Theme.smallGap
 
         RowLayout {
             visible: card.title !== ""
             Layout.fillWidth: true
-            Layout.bottomMargin: Math.round(Theme.unit * 0.2)
+            Layout.bottomMargin: Theme.hairGap
             spacing: Theme.gap
             KText {
                 text: card.title

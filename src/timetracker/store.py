@@ -1,6 +1,6 @@
 """The files: one CSV file of records per day, and the marks beside them.
 
-Only the recorder writes the day files. The row being recorded is the last line of
+While the recorder runs, only it writes the day files. The row being recorded is the last line of
 its file and is rewritten in place as it grows. The recorder never writes the marks.
 """
 import contextlib
@@ -16,6 +16,8 @@ from . import config
 COLUMNS = ("Start", "End", "Seconds", "App", "Title", "Also open", "Input")
 TIME_FORMAT = "%Y-%m-%d %H:%M:%S"
 ALSO_SEPARATOR = ", "
+# Rows this close follow one another without a gap.
+ADJACENT_SECONDS = 1
 FILE_NAME = re.compile(r"(\d{4}-\d{2}-\d{2})\.csv")
 # Spreadsheet programs run cells that start with these characters as formulas.
 FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
@@ -38,12 +40,22 @@ class Row:
         return (self.app, self.title, self.also, self.input) == (other.app, other.title, other.also, other.input)
 
 
+# An apostrophe keeps a cell from being run as a formula. Text that already starts
+# with apostrophes and such a character gets one more, so that reading removes only it.
 def _guard(text):
-    return "'" + text if text.startswith(FORMULA_PREFIXES) else text
+    return "'" + text if text.lstrip("'").startswith(FORMULA_PREFIXES) else text
 
 
 def _unguard(text):
-    return text[1:] if text.startswith("'") and text[1:].startswith(FORMULA_PREFIXES) else text
+    return text[1:] if text.startswith("'") and text[1:].lstrip("'").startswith(FORMULA_PREFIXES) else text
+
+
+def time_text(moment):
+    """A moment as local time. In the hour that a clock change repeats, the UTC offset follows."""
+    local = datetime.fromtimestamp(moment)
+    if local.replace(fold=1 - local.fold).timestamp() != local.timestamp():
+        return local.astimezone().isoformat(sep=" ")
+    return local.strftime(TIME_FORMAT)
 
 
 def _line(fields):
@@ -58,8 +70,8 @@ def header(extra=()):
 
 def encode(row, extra=()):
     return _line((
-        datetime.fromtimestamp(row.start).strftime(TIME_FORMAT),
-        datetime.fromtimestamp(row.end).strftime(TIME_FORMAT),
+        time_text(row.start),
+        time_text(row.end),
         row.seconds,
         _guard(row.app),
         _guard(row.title),
@@ -202,11 +214,7 @@ def delete_row(root, day, start, app, title):
         row = _parse(lines[index].decode("utf-8", "replace")) if lines[index] else None
         if row and (row.start, row.app, row.title) == (start, app, title):
             del lines[index]
-            temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-            descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(descriptor, "wb") as handle:
-                handle.write(b"\n".join(lines))
-            os.replace(temporary, path)
+            config.write_atomic(path, b"\n".join(lines))
             return True
     return False
 
@@ -254,7 +262,7 @@ class _DayFile:
 class Writer:
     """Appends and updates rows. One instance per recorder."""
 
-    KEEP_SECONDS = 2 * 3600
+    KEEP_SECONDS = 2 * config.MAX_IDLE_SECONDS
 
     def __init__(self, root):
         self.root = root
@@ -308,7 +316,7 @@ class Writer:
         if not handle or handle.live or not handle.entries or handle.changed_outside():
             return None
         previous = handle.entries[-1][1]
-        if previous.same_content(row) and 0 <= row.start - previous.end <= 1:
+        if previous.same_content(row) and 0 <= row.start - previous.end <= ADJACENT_SECONDS:
             handle.live = True
             return previous
         return None
@@ -376,8 +384,7 @@ def _encode_marks(items):
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerow(MARK_COLUMNS)
     for item in items:
-        writer.writerow((datetime.fromtimestamp(item.start).strftime(TIME_FORMAT),
-                         datetime.fromtimestamp(item.end).strftime(TIME_FORMAT), KINDS[item.kind]))
+        writer.writerow((time_text(item.start), time_text(item.end), KINDS[item.kind]))
     return buffer.getvalue()
 
 

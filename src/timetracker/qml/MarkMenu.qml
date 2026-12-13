@@ -1,9 +1,10 @@
 import QtQuick
 import "kit"
 
-// Says whether the computer was in use during a time range.
+// Says whether the computer was in use during a time range. Items added where it
+// is used follow its own.
 KMenu {
-    id: menu
+    id: marks
 
     required property var logic
     property real start: 0  // Moments since 1970.
@@ -15,7 +16,7 @@ KMenu {
     function openFor(from, until) {
         start = from;
         end = until;
-        marked = backend.hasMarks(from, until);
+        marked = logic.hasMarks(from, until);
         popup();
     }
 
@@ -23,26 +24,26 @@ KMenu {
         objectName: "hereMenuItem"
         text: "I was here"
         glyph: "user-online"
-        onTriggered: menu.logic.mark(menu.start, menu.end, "here")
+        onTriggered: marks.logic.mark(marks.start, marks.end, "here")
     }
     KMenuItem {
         objectName: "awayMenuItem"
         text: "I was away"
         glyph: "user-away"
-        onTriggered: menu.logic.mark(menu.start, menu.end, "away")
+        onTriggered: marks.logic.mark(marks.start, marks.end, "away")
     }
     KMenuItem {
         objectName: "timesMenuItem"
         text: "Choose times…"
         glyph: "clock"
-        onTriggered: menu.timesRequested(menu.start, menu.end)
+        onTriggered: marks.timesRequested(marks.start, marks.end)
     }
     KMenuItem {
         objectName: "removeMarkMenuItem"
         text: "Remove mark"
         glyph: "edit-delete"
-        visible: menu.marked
+        visible: marks.marked
         height: visible ? implicitHeight : 0
-        onTriggered: menu.logic.unmark(menu.start, menu.end)
+        onTriggered: marks.logic.unmark(marks.start, marks.end)
     }
 }

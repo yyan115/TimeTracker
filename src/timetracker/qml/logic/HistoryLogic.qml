@@ -1,8 +1,11 @@
 import QtQuick
 
 // The selected period and the actions on its records, independent of layout.
-QtObject {
+DayLogic {
     id: logic
+
+    readonly property var totals: backend.totals
+    readonly property var timeline: backend.timeline
 
     property string periodKey: "today"
     property string periodLabel: "Today"
@@ -10,7 +13,7 @@ QtObject {
     property var expanded: []
     property var summary: ({ count: 0, total: "0s", idle: "0s", away: "0s", awaySeconds: 0, totalSeconds: 0, apps: 0,
                              single: true, legend: [],
-                             picture: { segments: [], ticks: [], from: 0, to: 0, longest: null, begins: 0, marks: [] },
+                             picture: emptyPicture,
                              chart: { days: [], highest: 0 } })
     property string message: ""
     // The timeline entry that a delete or exclude request refers to.
@@ -21,13 +24,13 @@ QtObject {
     // Updates the list in place. Rebuilding it would move keyboard focus to the
     // first entry, which then looks selected.
     function showPeriods() {
-        var next = backend.periods(expanded);
-        for (var i = 0; i < next.length; i++) {
+        let next = backend.periods(expanded);
+        for (let i = 0; i < next.length; i++) {
             if (i < periods.count && periods.get(i).key === next[i].key) {
                 periods.set(i, next[i]);
                 continue;
             }
-            var later = i + 1;
+            let later = i + 1;
             while (later < periods.count && periods.get(later).key !== next[i].key) {
                 later++;
             }
@@ -52,17 +55,22 @@ QtObject {
         load();
     }
 
-    function select(key, label) {
+    // Makes a period the selected one. Its records are read by `load`.
+    function choose(key, label) {
         periodKey = key;
         periodLabel = label;
         message = "";
+    }
+
+    function select(key, label) {
+        choose(key, label);
         load();
     }
 
     // Opens or closes the days of a month.
     function toggle(key) {
-        var next = expanded.slice();
-        var position = next.indexOf(key);
+        let next = expanded.slice();
+        let position = next.indexOf(key);
         if (position < 0) {
             next.push(key);
         } else {
@@ -75,21 +83,23 @@ QtObject {
     // Opens one day of a chart.
     function openDay(key, label) {
         select(key, label);
-        var month = "month:" + key.substring(4, 11);
+        let month = "month:" + key.substring(4, 11);
         if (expanded.indexOf(month) < 0) {
             toggle(month);
         }
     }
 
-    // Marks a time range as present or away, or takes a mark away again.
-    function mark(start, end, kind) {
-        message = backend.addMark(start, end, kind).message;
+    onMarked: function (text) {
+        message = text;
         load();
     }
 
-    function unmark(start, end) {
-        message = backend.removeMarks(start, end).message;
-        load();
+    function rangeDefaults() {
+        return backend.rangeDefaults();
+    }
+
+    function customRange(first, last) {
+        return backend.customRange(first, last);
     }
 
     function exportName() {
@@ -101,13 +111,13 @@ QtObject {
     }
 
     function deletePeriod() {
-        var result = backend.deletePeriod(periodKey);
+        let result = backend.deletePeriod(periodKey);
         reload();
         message = result.message;
     }
 
     function deleteEntry() {
-        var result = backend.deleteEntry(entry.stamp, entry.app, entry.title);
+        let result = backend.deleteEntry(entry.stamp, entry.app, entry.title);
         reload();
         message = result.message;
     }

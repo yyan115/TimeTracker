@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Templates as T
@@ -11,10 +12,14 @@ Item {
 
     readonly property int unit: Theme.unit
     readonly property var values: logic.values
-    // The narrowest the page is drawn. In a smaller space it scrolls sideways.
-    readonly property int minimumWidth: unit * 38
+    readonly property int minimumWidth: Theme.pageMinimum
     readonly property int column: Math.min(Math.max(width, minimumWidth) - Theme.pad * 3, unit * 44)
-    readonly property bool twelve: values ? backend.twelveHours(values.timeFormat) : false
+    readonly property bool twelve: values ? logic.twelveHours(values.timeFormat) : false
+    readonly property int choiceWidth: unit * 10
+    readonly property int reminderLimitWidth: unit * 9
+    readonly property int matchStateWidth: unit * 11
+    // Knobs slide this long when a switch is turned.
+    readonly property int slideMilliseconds: 90
 
     ColumnLayout {
         anchors.fill: parent
@@ -31,7 +36,7 @@ Item {
 
             KText {
                 text: "Settings"
-                font.pointSize: Theme.size * 1.6
+                font.pointSize: Theme.titleText
                 font.bold: true
             }
             Rectangle {
@@ -109,12 +114,14 @@ Item {
                         title: "Theme"
                         KSelect {
                             objectName: "themeCombo"
-                            Layout.preferredWidth: page.unit * 10
+                            Layout.preferredWidth: page.choiceWidth
                             model: page.logic.themeLabels
-                            currentIndex: page.logic.themeKeys.indexOf(appearance.theme)
+                            currentIndex: page.logic.themeKeys.indexOf(page.logic.appearance.theme)
                             onActivated: function (index) {
-                                appearance.setTheme(page.logic.themeKeys[index]);
-                                currentIndex = Qt.binding(function () { return page.logic.themeKeys.indexOf(appearance.theme); });
+                                page.logic.appearance.setTheme(page.logic.themeKeys[index]);
+                                currentIndex = Qt.binding(function () {
+                                    return page.logic.themeKeys.indexOf(page.logic.appearance.theme);
+                                });
                             }
                         }
                     }
@@ -123,7 +130,7 @@ Item {
                         title: page.logic.words.timeFormat
                         KSelect {
                             objectName: "timeFormatCombo"
-                            Layout.preferredWidth: page.unit * 10
+                            Layout.preferredWidth: page.choiceWidth
                             model: page.logic.timeLabels
                             currentIndex: page.values ? page.logic.timeKeys.indexOf(page.values.timeFormat) : 0
                             onActivated: function (index) {
@@ -140,12 +147,14 @@ Item {
                         note: page.logic.zoomHint
                         KSelect {
                             objectName: "zoomCombo"
-                            Layout.preferredWidth: page.unit * 10
+                            Layout.preferredWidth: page.choiceWidth
                             model: page.logic.zoomLabels
-                            currentIndex: appearance.zoomLevels.indexOf(appearance.zoom)
+                            currentIndex: page.logic.appearance.zoomLevels.indexOf(page.logic.appearance.zoom)
                             onActivated: function (index) {
-                                appearance.setZoom(appearance.zoomLevels[index]);
-                                currentIndex = Qt.binding(function () { return appearance.zoomLevels.indexOf(appearance.zoom); });
+                                page.logic.appearance.setZoom(page.logic.appearance.zoomLevels[index]);
+                                currentIndex = Qt.binding(function () {
+                                    return page.logic.appearance.zoomLevels.indexOf(page.logic.appearance.zoom);
+                                });
                             }
                         }
                     }
@@ -157,7 +166,7 @@ Item {
                     title: "Recording hours"
 
                     Repeater {
-                        model: 7
+                        model: page.logic.dayNames.length
                         delegate: SettingRow {
                             id: dayRow
                             required property int index
@@ -168,9 +177,10 @@ Item {
                             // The hours stand to the left of the choice, so that the choice keeps its place.
                             RowLayout {
                                 visible: dayRow.hours
-                                spacing: Math.round(page.unit * 0.4)
+                                spacing: Theme.smallGap
                                 TimeField {
                                     id: fromHour
+                                    logic: page.logic
                                     fieldName: "dayFrom_" + dayRow.index
                                     twelve: page.twelve
                                     value: page.values ? page.values.days[dayRow.index].from : ""
@@ -184,6 +194,7 @@ Item {
                                 }
                                 TimeField {
                                     id: toHour
+                                    logic: page.logic
                                     fieldName: "dayTo_" + dayRow.index
                                     twelve: page.twelve
                                     value: page.values ? page.values.days[dayRow.index].to : ""
@@ -194,7 +205,7 @@ Item {
                             }
                             KSelect {
                                 objectName: "dayMode_" + dayRow.index
-                                Layout.preferredWidth: page.unit * 10
+                                Layout.preferredWidth: page.choiceWidth
                                 model: page.logic.modeLabels
                                 currentIndex: page.values ? page.logic.modeKeys.indexOf(page.values.days[dayRow.index].mode) : 0
                                 onActivated: function (index) {
@@ -212,6 +223,7 @@ Item {
                         note: page.logic.words.dayStartNote
                         TimeField {
                             id: dayStart
+                            logic: page.logic
                             fieldName: "dayStartField"
                             twelve: page.twelve
                             value: page.values ? page.values.dayStart : ""
@@ -226,14 +238,14 @@ Item {
                         note: page.logic.words.idleNote
                         KSelect {
                             objectName: "idleCombo"
-                            Layout.preferredWidth: page.unit * 10
+                            Layout.preferredWidth: page.choiceWidth
                             model: page.logic.idleLabels
-                            currentIndex: page.values ? page.logic.idleChoices.indexOf(page.values.idleSeconds) : 1
+                            currentIndex: page.values ? page.logic.idleChoices.indexOf(page.values.idleSeconds) : -1
                             displayText: currentIndex < 0 && page.values ? page.logic.idleText(page.values.idleSeconds) : currentText
                             onActivated: function (index) {
                                 page.logic.setIdle(index);
                                 currentIndex = Qt.binding(function () {
-                                    return page.values ? page.logic.idleChoices.indexOf(page.values.idleSeconds) : 1;
+                                    return page.values ? page.logic.idleChoices.indexOf(page.values.idleSeconds) : -1;
                                 });
                             }
                         }
@@ -244,14 +256,14 @@ Item {
                         note: page.logic.words.awayNote
                         KSelect {
                             objectName: "awayCombo"
-                            Layout.preferredWidth: page.unit * 10
+                            Layout.preferredWidth: page.choiceWidth
                             model: page.logic.awayLabels
-                            currentIndex: page.values ? page.logic.awayChoices.indexOf(page.values.awaySeconds) : 2
+                            currentIndex: page.values ? page.logic.awayChoices.indexOf(page.values.awaySeconds) : -1
                             displayText: currentIndex < 0 && page.values ? page.logic.awayText(page.values.awaySeconds) : currentText
                             onActivated: function (index) {
                                 page.logic.setAway(index);
                                 currentIndex = Qt.binding(function () {
-                                    return page.values ? page.logic.awayChoices.indexOf(page.values.awaySeconds) : 2;
+                                    return page.values ? page.logic.awayChoices.indexOf(page.values.awaySeconds) : -1;
                                 });
                             }
                         }
@@ -286,7 +298,7 @@ Item {
                             }
                             KText {
                                 objectName: "reminderLimit"
-                                Layout.preferredWidth: page.unit * 9
+                                Layout.preferredWidth: page.reminderLimitWidth
                                 text: reminderRow.modelData.minutes + (reminderRow.modelData.minutes === 1 ? " minute a day" : " minutes a day")
                                 color: Theme.muted
                                 horizontalAlignment: Text.AlignRight
@@ -308,6 +320,8 @@ Item {
                         rowSpacing: Theme.gap
                         SuggestField {
                             id: reminderMatch
+                            logic: page.logic
+                            maximumLength: page.logic.longestPhrase
                             key: "reminderMatch"
                             Layout.fillWidth: true
                             placeholder: "App or title word"
@@ -319,9 +333,9 @@ Item {
                             id: reminderMinutes
                             objectName: "reminderMinutes"
                             from: 1
-                            to: 1440
-                            value: 45
-                            stepSize: 5
+                            to: page.logic.longestReminder
+                            value: page.logic.usualReminder
+                            stepSize: page.logic.reminderStep
                             editable: true
                         }
                         KText {
@@ -362,7 +376,7 @@ Item {
                         note: page.logic.words.deleteOldNote
                         KSelect {
                             objectName: "autoDeleteCombo"
-                            Layout.preferredWidth: page.unit * 10
+                            Layout.preferredWidth: page.choiceWidth
                             model: page.logic.deleteLabels
                             currentIndex: page.values ? page.logic.deleteChoices.indexOf(page.values.autoDeleteDays) : 0
                             displayText: currentIndex < 0 && page.values ? page.values.autoDeleteDays + " days" : currentText
@@ -382,7 +396,7 @@ Item {
                         KText {
                             text: page.logic.words.locationNote
                             color: Theme.muted
-                            font.pointSize: Theme.size * 0.9
+                            font.pointSize: Theme.smallText
                         }
                     }
                     GridLayout {
@@ -394,14 +408,14 @@ Item {
                             property bool elidable: true
                             Layout.fillWidth: true
                             readOnly: true
-                            text: backend.dataPath
+                            text: page.logic.dataPath
                         }
                         KButton {
                             objectName: "openFolderButton"
                             Layout.alignment: Qt.AlignRight
                             text: "Open folder"
                             glyph: "document-open-folder"
-                            onClicked: backend.openDataFolder()
+                            onClicked: page.logic.openDataFolder()
                         }
                     }
                 }
@@ -426,22 +440,22 @@ Item {
                                 Layout.fillWidth: true
                                 text: page.logic.privateWindows ? page.logic.words.privateOn : page.logic.words.privateOff
                                 color: Theme.muted
-                                font.pointSize: Theme.size * 0.9
+                                font.pointSize: Theme.smallText
                                 wrapMode: Text.Wrap
                             }
                             KText {
                                 Layout.fillWidth: true
                                 text: page.logic.words.privateScope
                                 color: Theme.muted
-                                font.pointSize: Theme.size * 0.9
+                                font.pointSize: Theme.smallText
                                 wrapMode: Text.Wrap
                             }
                             RowLayout {
                                 visible: page.logic.privateWindows
-                                spacing: Math.round(page.unit * 0.35)
+                                spacing: Theme.smallGap
                                 Rectangle {
                                     objectName: "privateDot"
-                                    implicitWidth: Math.round(page.unit * 0.6)
+                                    implicitWidth: Theme.dot
                                     implicitHeight: implicitWidth
                                     radius: width / 2
                                     color: page.logic.privateState.open ? Theme.good : "transparent"
@@ -451,7 +465,7 @@ Item {
                                     objectName: "privateState"
                                     text: page.logic.privateState.label
                                     color: page.logic.privateState.open ? Theme.good : Theme.muted
-                                    font.pointSize: Theme.size * 0.9
+                                    font.pointSize: Theme.smallText
                                     font.bold: page.logic.privateState.open
                                 }
                             }
@@ -475,7 +489,7 @@ Item {
                             Layout.fillWidth: true
                             text: page.logic.words.excludedNote
                             color: Theme.muted
-                            font.pointSize: Theme.size * 0.9
+                            font.pointSize: Theme.smallText
                             wrapMode: Text.Wrap
                         }
                     }
@@ -490,7 +504,7 @@ Item {
                             spacing: Theme.gap
                             Rectangle {
                                 objectName: "excludedDot_" + excludedRow.index
-                                implicitWidth: Math.round(page.unit * 0.6)
+                                implicitWidth: Theme.dot
                                 implicitHeight: implicitWidth
                                 radius: width / 2
                                 color: excludedRow.match.open ? Theme.good : "transparent"
@@ -509,7 +523,7 @@ Item {
                             }
                             KText {
                                 objectName: "excludedState_" + excludedRow.index
-                                Layout.preferredWidth: page.unit * 11
+                                Layout.preferredWidth: page.matchStateWidth
                                 horizontalAlignment: Text.AlignRight
                                 text: excludedRow.match.label
                                 color: excludedRow.match.open ? Theme.good : Theme.muted
@@ -529,6 +543,8 @@ Item {
                         spacing: Theme.gap
                         SuggestField {
                             id: excludedField
+                            logic: page.logic
+                            maximumLength: page.logic.longestPhrase
                             key: "excludedField"
                             Layout.fillWidth: true
                             placeholder: "Title or app name"
@@ -600,7 +616,7 @@ Item {
         KText {
             text: section.title
             font.bold: true
-            font.pointSize: Theme.size * 1.15
+            font.pointSize: Theme.headingText
         }
         KCard {
             id: card
@@ -618,7 +634,7 @@ Item {
         property string note: ""
 
         Layout.fillWidth: true
-        Layout.minimumHeight: Math.round(Theme.unit * 2.4)
+        Layout.minimumHeight: Theme.control
         columns: 2
         columnSpacing: Theme.pad
         rowSpacing: Theme.gap
@@ -637,7 +653,7 @@ Item {
                 visible: text !== ""
                 text: row.note
                 color: Theme.muted
-                font.pointSize: Theme.size * 0.9
+                font.pointSize: Theme.smallText
                 wrapMode: Text.Wrap
             }
         }
@@ -657,29 +673,33 @@ Item {
     component KSwitch: T.Switch {
         id: control
 
+        readonly property int knobMargin: 3
+
         implicitWidth: indicator.width + (text !== "" ? spacing + label.implicitWidth : 0)
         implicitHeight: Theme.control
-        spacing: Math.round(Theme.unit * 0.6)
+        spacing: Theme.mediumGap
         font.pointSize: Theme.size
-        opacity: enabled ? 1 : 0.45
+        opacity: enabled ? 1 : Theme.disabledOpacity
 
         indicator: Rectangle {
-            implicitWidth: Math.round(Theme.unit * 2.2)
-            implicitHeight: Math.round(Theme.unit * 1.2)
+            implicitWidth: trackWidth
+            readonly property int trackWidth: Math.round(Theme.unit * 2.2)
+            implicitHeight: knobHeight
+            readonly property int knobHeight: Math.round(Theme.unit * 1.2)
             y: Math.round((control.height - height) / 2)
             radius: height / 2
             color: control.checked ? Theme.accent : Theme.raised
-            border.width: control.visualFocus ? 2 : 1
+            border.width: control.visualFocus ? Theme.focusBorder : 1
             border.color: control.visualFocus ? Theme.text : control.checked ? Theme.accent : Theme.muted
 
             Rectangle {
-                width: parent.height - 6
+                width: parent.height - control.knobMargin * 2
                 height: width
                 radius: width / 2
-                y: 3
-                x: control.checked ? parent.width - width - 3 : 3
+                y: control.knobMargin
+                x: control.checked ? parent.width - width - control.knobMargin : control.knobMargin
                 color: control.checked ? Theme.accentText : Theme.muted
-                Behavior on x { NumberAnimation { duration: 90 } }
+                Behavior on x { NumberAnimation { duration: page.slideMilliseconds } }
             }
         }
         contentItem: Text {
@@ -696,7 +716,12 @@ Item {
     component KStepper: T.SpinBox {
         id: control
 
-        implicitWidth: Theme.unit * 6
+        readonly property int buttonWidth: Math.round(Theme.unit * 1.4)
+        readonly property int symbolSize: Math.round(Theme.unit * 0.8)
+
+        readonly property int usualWidth: Theme.unit * 6
+
+        implicitWidth: usualWidth
         implicitHeight: Theme.control
         leftPadding: down.indicator.width
         rightPadding: up.indicator.width
@@ -722,13 +747,13 @@ Item {
         down.indicator: Rectangle {
             x: 1
             y: 1
-            width: Math.round(Theme.unit * 1.4)
+            width: control.buttonWidth
             height: control.height - 2
             radius: Theme.smallRadius
             color: control.down.pressed ? Theme.border : control.down.hovered ? Theme.raised : "transparent"
             KIcon {
                 anchors.centerIn: parent
-                width: Math.round(Theme.unit * 0.8)
+                width: control.symbolSize
                 height: width
                 name: "list-remove"
                 color: Theme.muted
@@ -737,13 +762,13 @@ Item {
         up.indicator: Rectangle {
             x: control.width - width - 1
             y: 1
-            width: Math.round(Theme.unit * 1.4)
+            width: control.buttonWidth
             height: control.height - 2
             radius: Theme.smallRadius
             color: control.up.pressed ? Theme.border : control.up.hovered ? Theme.raised : "transparent"
             KIcon {
                 anchors.centerIn: parent
-                width: Math.round(Theme.unit * 0.8)
+                width: control.symbolSize
                 height: width
                 name: "list-add"
                 color: Theme.muted
@@ -752,7 +777,7 @@ Item {
         background: Rectangle {
             radius: Theme.smallRadius
             color: Theme.surface
-            border.width: control.activeFocus ? 2 : 1
+            border.width: control.activeFocus ? Theme.focusBorder : 1
             border.color: control.activeFocus ? Theme.accent : Theme.strongBorder
         }
     }

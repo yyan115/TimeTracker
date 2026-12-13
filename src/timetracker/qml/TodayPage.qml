@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Templates as T
@@ -12,9 +13,10 @@ Flickable {
     readonly property int unit: Theme.unit
     readonly property bool wide: width >= unit * 44
     readonly property var today: logic.today
-
-    // The narrowest the page is drawn. In a smaller space it scrolls sideways.
-    readonly property int minimumWidth: unit * 38
+    readonly property int minimumWidth: Theme.pageMinimum
+    readonly property int widestBody: unit * 78
+    readonly property int focusedIconSize: Math.round(unit * 2.6)
+    readonly property int shareBarHeight: 5
 
     contentWidth: Math.max(width, minimumWidth)
     contentHeight: body.implicitHeight + Theme.pad * 3
@@ -27,7 +29,7 @@ Flickable {
         id: body
         x: (page.contentWidth - width) / 2
         y: Theme.pad * 1.5
-        width: Math.min(page.contentWidth - Theme.pad * 3, page.unit * 78)
+        width: Math.min(page.contentWidth - Theme.pad * 3, page.widestBody)
         spacing: Theme.pad
 
         RowLayout {
@@ -35,7 +37,7 @@ Flickable {
             spacing: Theme.gap
             KText {
                 text: "Today"
-                font.pointSize: Theme.size * 1.6
+                font.pointSize: Theme.titleText
                 font.bold: true
             }
             KText {
@@ -63,6 +65,15 @@ Flickable {
             }
         }
 
+        KText {
+            objectName: "todayMessage"
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: page.logic.message
+            color: Theme.muted
+            wrapMode: Text.Wrap
+        }
+
         KCard {
             Layout.fillWidth: true
             title: "Focused window"
@@ -73,8 +84,8 @@ Flickable {
                 AppIcon {
                     visible: !!page.logic.windows.focused
                     app: page.logic.windows.focused ? page.logic.windows.focused.app : ""
-                    icon: app ? backend.appIcon(app) : ""
-                    size: Math.round(page.unit * 2.6)
+                    icon: app ? page.logic.appIcon(app) : ""
+                    size: page.focusedIconSize
                 }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -155,11 +166,12 @@ Flickable {
                 Repeater {
                     model: page.today.apps
                     delegate: RowLayout {
+                        id: appRow
                         required property var modelData
                         Layout.fillWidth: true
-                        Layout.preferredHeight: Math.round(page.unit * 2.1)
+                        Layout.preferredHeight: Theme.listRow
                         spacing: Theme.gap
-                        AppIcon { app: modelData.app; icon: modelData.icon }
+                        AppIcon { app: appRow.modelData.app; icon: appRow.modelData.icon }
                         ColumnLayout {
                             Layout.fillWidth: true
                             spacing: 3
@@ -168,25 +180,25 @@ Flickable {
                                 KText {
                                     property bool elidable: true
                                     Layout.fillWidth: true
-                                    text: modelData.app
+                                    text: appRow.modelData.app
                                     elide: Text.ElideRight
                                 }
                                 KText {
-                                    text: modelData.text
+                                    text: appRow.modelData.text
                                     color: Theme.muted
                                     font.features: { "tnum": 1 }
                                 }
                             }
                             Rectangle {
                                 Layout.fillWidth: true
-                                implicitHeight: 5
-                                radius: 3
+                                implicitHeight: page.shareBarHeight
+                                radius: height / 2
                                 color: Theme.raised
                                 Rectangle {
-                                    width: Math.max(height, parent.width * modelData.share)
+                                    width: Math.max(height, parent.width * appRow.modelData.share)
                                     height: parent.height
-                                    radius: 3
-                                    color: Theme.seriesColor(modelData.slot)
+                                    radius: height / 2
+                                    color: Theme.seriesColor(appRow.modelData.slot)
                                 }
                             }
                         }
@@ -213,27 +225,28 @@ Flickable {
                     Repeater {
                         model: page.logic.windows.others
                         delegate: RowLayout {
+                            id: windowRow
                             required property var modelData
                             width: parent ? parent.width : 0
-                            height: Math.round(page.unit * 2.1)
+                            height: Theme.listRow
                             spacing: Theme.gap
-                            AppIcon { app: modelData.app; icon: backend.appIcon(modelData.app) }
+                            AppIcon { app: windowRow.modelData.app; icon: page.logic.appIcon(windowRow.modelData.app) }
                             ColumnLayout {
                                 Layout.fillWidth: true
                                 spacing: 0
                                 KText {
                                     property bool elidable: true
                                     Layout.fillWidth: true
-                                    text: modelData.app
+                                    text: windowRow.modelData.app
                                     elide: Text.ElideRight
                                 }
                                 KText {
                                     property bool elidable: true
                                     Layout.fillWidth: true
                                     visible: text !== ""
-                                    text: modelData.shownTitle || ""
+                                    text: windowRow.modelData.shownTitle || ""
                                     color: Theme.muted
-                                    font.pointSize: Theme.size * 0.9
+                                    font.pointSize: Theme.smallText
                                     elide: Text.ElideRight
                                 }
                             }

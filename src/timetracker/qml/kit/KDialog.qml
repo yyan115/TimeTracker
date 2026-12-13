@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Templates as T
@@ -18,17 +19,20 @@ T.Dialog {
     property string alternativeName: ""
     signal alternativeRequested()
     default property alias body: bodyColumn.data
+    readonly property int usualWidth: Theme.unit * 26
+    // How dark the window behind the dialog is drawn.
+    readonly property real shade: Theme.dark ? 0.6 : 0.35
 
     modal: true
     focus: true
     parent: T.Overlay.overlay
     anchors.centerIn: parent
-    width: Math.min(Theme.unit * 26, parent ? parent.width * 0.9 : 400)
+    width: parent ? Math.min(usualWidth, parent.width - Theme.pad * 2) : usualWidth
     implicitHeight: implicitHeaderHeight + implicitContentHeight + implicitFooterHeight + topPadding + bottomPadding
     padding: Theme.pad
     topPadding: 0
 
-    T.Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, Theme.dark ? 0.6 : 0.35) }
+    T.Overlay.modal: Rectangle { color: Qt.rgba(0, 0, 0, dialog.shade) }
 
     header: Item {
         implicitHeight: heading.implicitHeight + Theme.pad * 2
@@ -38,7 +42,7 @@ T.Dialog {
             y: Theme.pad
             width: parent.width - Theme.pad * 2
             text: dialog.title
-            font.pointSize: Theme.size * 1.2
+            font.pointSize: Theme.headingText
             font.bold: true
             wrapMode: Text.Wrap
         }

@@ -2,11 +2,15 @@ pragma Singleton
 import QtQuick
 
 // Colors and measures. Text colors reach at least 4.5:1 on the backgrounds they
-// are used on. The chart colors are checked for color vision deficiencies.
+// are used on.
 QtObject {
-    readonly property bool dark: appearance.dark
-    readonly property int unit: appearance.unit
-    readonly property real size: appearance.fontSize
+    // The window's appearance settings, given by the window. The values beside them
+    // hold until it has done so.
+    property var appearance: null
+    readonly property bool dark: appearance !== null && appearance.dark
+    // The line height, the measure for sizes, and the size of normal text.
+    readonly property int unit: appearance !== null ? appearance.unit : 16
+    readonly property real size: appearance !== null ? appearance.fontSize : 10
 
     readonly property color page: dark ? "#0f1115" : "#f2f3f6"
     readonly property color surface: dark ? "#171a20" : "#ffffff"
@@ -40,8 +44,32 @@ QtObject {
 
     readonly property int radius: 10
     readonly property int smallRadius: 7
+    // Spacing, from the closest to the widest.
+    readonly property int hairGap: Math.round(unit * 0.2)
+    readonly property int smallGap: Math.round(unit * 0.4)
+    readonly property int mediumGap: Math.round(unit * 0.6)
     readonly property int gap: Math.round(unit * 0.7)
     readonly property int pad: Math.round(unit * 0.85)
     // Height of buttons, fields and rows with controls.
     readonly property int control: Math.round(unit * 1.9)
+    // Height of a row in a list of apps or windows.
+    readonly property int listRow: Math.round(unit * 2.1)
+    // Width of a dot that shows a state or an app's color.
+    readonly property int dot: Math.round(unit * 0.6)
+    // The narrowest a page is drawn. In a smaller space it scrolls sideways.
+    readonly property int pageMinimum: unit * 38
+    // Text sizes beside the normal one.
+    readonly property real tinyText: size * 0.85
+    readonly property real smallText: size * 0.9
+    readonly property real headingText: size * 1.2
+    readonly property real titleText: size * 1.6
+    // Idle time and unavailable controls are drawn faded.
+    readonly property real idleOpacity: 0.38
+    readonly property real disabledOpacity: 0.45
+    // Fixed distances in pixels: inside popups, rows and floating cards, and between
+    // a popup and the edge of the window.
+    readonly property int inset: 4
+    readonly property int popupMargin: 6
+    // Width of the outline around the control that has keyboard focus.
+    readonly property int focusBorder: 2
 }

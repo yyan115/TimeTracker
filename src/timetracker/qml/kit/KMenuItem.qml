@@ -6,15 +6,17 @@ T.MenuItem {
 
     property string glyph: ""
 
-    implicitWidth: Theme.unit * 12
+    readonly property int usualWidth: Theme.unit * 12
+
+    implicitWidth: usualWidth
     implicitHeight: Theme.control
-    leftPadding: Math.round(Theme.unit * 0.5)
+    leftPadding: Theme.mediumGap
     rightPadding: leftPadding
     font.pointSize: Theme.size
-    opacity: enabled ? 1 : 0.45
+    opacity: enabled ? 1 : Theme.disabledOpacity
 
     contentItem: Row {
-        spacing: Math.round(Theme.unit * 0.5)
+        spacing: Theme.mediumGap
         KIcon {
             anchors.verticalCenter: parent.verticalCenter
             name: item.glyph

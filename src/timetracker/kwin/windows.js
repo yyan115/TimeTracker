@@ -29,7 +29,12 @@ function report(removed) {
 }
 
 function watch(window) {
-    window.captionChanged.connect(function () { report(); });
+    window.captionChanged.connect(function () {
+        // Only titles that are reported matter.
+        if ((window.normalWindow && !window.skipTaskbar) || window === workspace.activeWindow) {
+            report();
+        }
+    });
 }
 
 workspace.windowList().forEach(watch);

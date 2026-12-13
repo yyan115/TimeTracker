@@ -1,3 +1,4 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
@@ -8,38 +9,41 @@ import org.kde.plasma.plasma5support as P5Support
 Item {
     id: root
 
+    readonly property int second: 1000  // In milliseconds, as timers count.
+    readonly property int minuteSeconds: 60
+    readonly property int hourSeconds: 3600
+    // The recorder rewrites the file at least this often, and a much older file means it has stopped.
+    readonly property int writeSeconds: 10
+    readonly property int staleSeconds: 35
+    // Text that matters less is drawn faded.
+    readonly property real secondary: 0.7
+    readonly property int barThickness: 3
     property var status: null
-    property int now: Math.floor(Date.now() / 1000)
+    property int now: Math.floor(Date.now() / second)
 
-    // The recorder rewrites the file at least every ten seconds.
-    readonly property bool running: !!status && now - status.updated < 35
+    readonly property bool running: !!status && now - status.updated < staleSeconds
     readonly property string state_: running ? status.state : "stopped"
-    readonly property var stateLabels: ({
-        recording: "Recording", paused: "Paused", locked: "Screen locked", asleep: "Suspended",
-        off: "Outside recording hours", waiting: "Starting", error: "Unavailable",
-        stopped: "Recorder not running"
-    })
     readonly property string readCommand: "cat -- \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/time-tracker/status.json\" 2>/dev/null"
     readonly property string pauseCommand: "busctl --user call org.timetracker.Recorder /Recorder org.timetracker.Recorder SetPaused b "
 
     function duration(seconds) {
         seconds = Math.max(0, Math.floor(seconds));
-        var minutes = Math.floor(seconds / 60);
-        if (seconds >= 3600) {
-            return Math.floor(seconds / 3600) + "h " + ("0" + minutes % 60).slice(-2) + "m";
+        const minutes = Math.floor(seconds / minuteSeconds);
+        if (seconds >= hourSeconds) {
+            return Math.floor(seconds / hourSeconds) + "h " + ("0" + minutes % minuteSeconds).slice(-2) + "m";
         }
-        return seconds >= 60 ? minutes + "m" : seconds + "s";
+        return seconds >= minuteSeconds ? minutes + "m" : seconds + "s";
     }
 
     // Time that has passed since the file was written is added to the app in front.
     function topSeconds(entry) {
-        var extra = running && status.current && status.current.app === entry.app && status.topLabel === "Today"
+        const extra = running && status.current && status.current.app === entry.app && status.topLabel === "Today"
             ? now - status.updated : 0;
         return entry.seconds + Math.max(0, extra);
     }
 
     function show(output) {
-        now = Math.floor(Date.now() / 1000);
+        now = Math.floor(Date.now() / second);
         try {
             status = String(output || "").trim() === "" ? null : JSON.parse(output);
         } catch (error) {
@@ -49,17 +53,17 @@ Item {
 
     P5Support.DataSource {
         engine: "executable"
-        interval: 10000  // The recorder writes its status this often.
+        interval: root.writeSeconds * root.second
         connectedSources: [root.readCommand]
         onNewData: function (source, data) { root.show(data.stdout); }
     }
 
     // Durations count on between readings. No process is started for this.
     Timer {
-        interval: 1000
+        interval: root.second
         running: true
         repeat: true
-        onTriggered: root.now = Math.floor(Date.now() / 1000)
+        onTriggered: root.now = Math.floor(Date.now() / root.second)
     }
 
     P5Support.DataSource {
@@ -102,7 +106,8 @@ Item {
                          : Kirigami.Theme.neutralTextColor
                 }
                 PlasmaComponents.Label {
-                    text: root.stateLabels[root.state_] || root.state_
+                    // A recorder that has stopped cannot name its own state.
+                    text: root.running ? root.status.stateLabel : "Recorder not running"
                 }
             }
 
@@ -124,7 +129,7 @@ Item {
                         visible: text !== ""
                         text: root.running && root.status.current ? root.status.current.title : ""
                         elide: Text.ElideRight
-                        opacity: 0.7
+                        opacity: root.secondary
                         textFormat: Text.PlainText
                     }
                 }
@@ -144,12 +149,13 @@ Item {
             PlasmaComponents.Label {
                 visible: root.running
                 text: visible ? root.status.topLabel : ""
-                opacity: 0.7
+                opacity: root.secondary
             }
 
             Repeater {
                 model: root.running ? root.status.top : []
                 delegate: ColumnLayout {
+                    id: used
                     required property var modelData
                     Layout.fillWidth: true
                     spacing: 2
@@ -157,17 +163,18 @@ Item {
                         Layout.fillWidth: true
                         PlasmaComponents.Label {
                             Layout.fillWidth: true
-                            text: modelData.app
+                            text: used.modelData.app
                             elide: Text.ElideRight
                             textFormat: Text.PlainText
                         }
-                        PlasmaComponents.Label { text: root.duration(root.topSeconds(modelData)) }
+                        PlasmaComponents.Label { text: root.duration(root.topSeconds(used.modelData)) }
                     }
                     Rectangle {
-                        Layout.preferredHeight: 3
-                        Layout.preferredWidth: parent.width * root.topSeconds(modelData)
-                            / Math.max(1, root.topSeconds(root.status.top[0] || modelData))
-                        radius: 2
+                        Layout.preferredHeight: root.barThickness
+                        // The running app's time grows between readings and can pass the first one's.
+                        Layout.preferredWidth: parent.width * Math.min(1, root.topSeconds(used.modelData)
+                            / Math.max(1, root.topSeconds(root.status.top[0] || used.modelData)))
+                        radius: height / 2
                         color: Kirigami.Theme.highlightColor
                     }
                 }
@@ -176,7 +183,7 @@ Item {
             PlasmaComponents.Label {
                 visible: root.running && root.status.top.length === 0
                 text: "No records"
-                opacity: 0.6
+                opacity: root.secondary
             }
 
             Item { Layout.fillHeight: true }

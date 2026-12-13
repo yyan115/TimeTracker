@@ -18,11 +18,16 @@ from . import (APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, WIDGET_ID,
 
 # Requests to the recorder, and starting it
 
+# How long the recorder is given to answer. Deleting rewrites files and takes longer.
+CALL_MILLISECONDS = 5000
+DELETE_MILLISECONDS = 30000
+
+
 class Unavailable(Exception):
     pass
 
 
-def call(method, *arguments, timeout=5000):
+def call(method, *arguments, timeout=CALL_MILLISECONDS):
     message = QDBusMessage.createMethodCall(RECORDER_SERVICE, RECORDER_PATH, RECORDER_SERVICE, method)
     message.setArguments(list(arguments))
     reply = QDBusConnection.sessionBus().call(message, QDBus.CallMode.Block, timeout)
@@ -111,7 +116,7 @@ def _autostart_text():
 
 
 def _menu_text():
-    return _entry(APP_NAME, launcher(), "Categories=Utility;\nComment=Record of the windows you use\n"
+    return _entry(APP_NAME, launcher(), "Categories=Utility;\nComment=Records the windows you use\n"
                                               f"StartupWMClass={DESKTOP_ID}\n")
 
 
@@ -225,7 +230,8 @@ def _place_widget():
         }}
     """)
     if answer == "none" or not answer.lstrip("-").isdigit():
-        raise IntegrationError(f"No desktop accepted the widget. {answer}")
+        reason = "" if answer == "none" else f" {answer}"
+        raise IntegrationError(f"No desktop accepted the widget.{reason}")
 
 
 def set_widget(enabled):

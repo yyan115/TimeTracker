@@ -5,6 +5,7 @@ the previous date. Records and exports always use the 24-hour format.
 """
 from datetime import datetime, time, timedelta
 import json
+import locale
 import os
 from pathlib import Path
 import re
@@ -50,23 +51,33 @@ def ensure_private(path):
     return path
 
 
-def write_atomic(path, text, mode=0o600):
+def write_atomic(path, content, mode=0o600):
+    """Writes text or bytes to a new file and puts it in the place of the old one."""
+    data = content.encode("utf-8") if isinstance(content, str) else content
     temporary = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
-    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-        handle.write(text)
+    with os.fdopen(descriptor, "wb") as handle:
+        handle.write(data)
     os.replace(temporary, path)
+
+
+def english_dates():
+    """The interface is in English, so days and months are named in English."""
+    locale.setlocale(locale.LC_TIME, "C")
 
 
 # Settings and recorder state
 
+# How many days, counting today, are searched for the next recording hours.
+SEARCHED_DAYS = 9
 TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 MODES = ("all", "hours", "off")
 TIME_FORMATS = ("system", "24", "12")
 MAX_REMINDERS = 50
 MAX_PHRASE = 200  # Longest phrase that is excluded or reminded about.
 MAX_RETENTION_DAYS = 36500
-MAX_IDLE_SECONDS = 3600  # The recorder can revise at most the last two hours of rows.
+MAX_IDLE_SECONDS = 3600  # Rows older than twice this are no longer revised.
+DEFAULT_AWAY_SECONDS = 3600
 MIN_AWAY_SECONDS = 60
 MAX_AWAY_SECONDS = 86400
 MAX_REMINDER_MINUTES = 1440
@@ -87,7 +98,7 @@ def defaults():
         "excluded": [PRIVATE_PHRASE],
         "idleSeconds": 300,
         # Time without input for this long is away, credited to no app. 0 is never.
-        "awaySeconds": 3600,
+        "awaySeconds": DEFAULT_AWAY_SECONDS,
         # "system" follows the desktop. "24" and "12" override it.
         "timeFormat": "system",
         # Each is {"match": app name or title word, "minutes": limit per day}.
@@ -169,14 +180,28 @@ def _read(path):
         return None
 
 
+def settings_file():
+    return config_dir() / "settings.json"
+
+
+def _damaged():
+    """Whether there is a settings file that does not hold settings."""
+    return settings_file().exists() and not isinstance(_read(settings_file()), dict)
+
+
 def load():
-    return sanitize(_read(config_dir() / "settings.json"))
+    """The settings. A damaged file is marked, because the titles it excluded are not known."""
+    if _damaged():
+        return {**defaults(), "damaged": True}
+    return sanitize(_read(settings_file()))
 
 
 def save(settings):
     ensure_private(config_dir())
+    if _damaged():
+        os.replace(settings_file(), settings_file().with_name("settings.damaged.json"))
     clean = sanitize(settings)
-    write_atomic(config_dir() / "settings.json", json.dumps(clean, indent=2) + "\n")
+    write_atomic(settings_file(), json.dumps(clean, indent=2) + "\n")
     return clean
 
 
@@ -242,7 +267,7 @@ def next_start(moment, settings):
     """The next time recording begins after the given moment, or None."""
     day_start = settings["dayStart"]
     today = logical_date(moment, day_start)
-    for ahead in range(9):
+    for ahead in range(SEARCHED_DAYS):
         day = today + timedelta(days=ahead)
         rule = settings["days"][day.weekday()]
         boundary = day_boundary(day, day_start)

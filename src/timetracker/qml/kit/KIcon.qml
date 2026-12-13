@@ -8,7 +8,9 @@ Item {
     property color color: Theme.text
     readonly property int pixels: Math.round(width * Screen.devicePixelRatio)
 
-    implicitWidth: Math.round(Theme.unit * 0.95)
+    readonly property int usualSize: Math.round(Theme.unit * 0.95)
+
+    implicitWidth: usualSize
     implicitHeight: implicitWidth
 
     Image {

@@ -1,39 +1,32 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 
 Flow {
     id: legend
 
     property var entries: []
+    readonly property int longestName: Theme.unit * 11
 
-    spacing: Math.round(Theme.unit * 0.9)
+    spacing: Theme.pad
 
     Repeater {
         model: legend.entries
         delegate: Row {
+            id: entry
             required property var modelData
-            spacing: Math.round(Theme.unit * 0.35)
+            spacing: Theme.smallGap
             Swatch {
                 anchors.verticalCenter: parent.verticalCenter
-                slot: modelData.slot
+                slot: entry.modelData.slot
             }
             KText {
                 property bool elidable: true
-                width: Math.min(implicitWidth, Theme.unit * 11)
-                text: modelData.app
+                width: Math.min(implicitWidth, legend.longestName)
+                text: entry.modelData.app
                 color: Theme.muted
-                font.pointSize: Theme.size * 0.9
+                font.pointSize: Theme.smallText
                 elide: Text.ElideRight
             }
         }
-    }
-
-    // The chart color of an app.
-    component Swatch: Rectangle {
-        property int slot: -1
-
-        implicitWidth: Math.round(Theme.unit * 0.6)
-        implicitHeight: implicitWidth
-        radius: 3
-        color: Theme.seriesColor(slot)
     }
 }

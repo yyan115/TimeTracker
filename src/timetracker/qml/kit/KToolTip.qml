@@ -5,12 +5,14 @@ T.ToolTip {
     id: tip
 
     x: parent ? (parent.width - implicitWidth) / 2 : 0
-    y: -implicitHeight - 4
+    y: -implicitHeight - Theme.inset
     implicitWidth: label.implicitWidth + leftPadding + rightPadding
     implicitHeight: label.implicitHeight + topPadding + bottomPadding
-    padding: Math.round(Theme.unit * 0.4)
-    margins: 6
-    delay: 300
+    readonly property int waitMilliseconds: 300
+
+    padding: Theme.smallGap
+    margins: Theme.popupMargin
+    delay: waitMilliseconds
     contentItem: Text {
         id: label
         text: tip.text

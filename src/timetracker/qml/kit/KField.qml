@@ -4,9 +4,11 @@ import QtQuick.Templates as T
 T.TextField {
     id: control
 
-    implicitWidth: Theme.unit * 10
+    readonly property int usualWidth: Theme.unit * 10
+
+    implicitWidth: usualWidth
     implicitHeight: Theme.control
-    leftPadding: Math.round(Theme.unit * 0.65)
+    leftPadding: Theme.mediumGap
     rightPadding: leftPadding
     font.pointSize: Theme.size
     color: Theme.text
@@ -15,7 +17,7 @@ T.TextField {
     placeholderTextColor: Theme.muted
     verticalAlignment: TextInput.AlignVCenter
     selectByMouse: true
-    opacity: enabled ? 1 : 0.45
+    opacity: enabled ? 1 : Theme.disabledOpacity
     clip: true
 
     Text {
@@ -33,7 +35,7 @@ T.TextField {
     background: Rectangle {
         radius: Theme.smallRadius
         color: control.readOnly ? Theme.raised : Theme.surface
-        border.width: control.activeFocus ? 2 : 1
+        border.width: control.activeFocus ? Theme.focusBorder : 1
         border.color: control.activeFocus ? Theme.accent : Theme.strongBorder
     }
 }

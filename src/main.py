@@ -12,7 +12,7 @@ USAGE = f"""{APP_NAME} {VERSION}
   (no arguments)       open the window
   recorder             run the background recorder
   status               print the recorder state without titles
-  autostart on|off     the "Start with PC" switch
+  autostart on|off     the "Launch at login" switch
   widget on|off        the "Desktop widget" switch
   stop                 stop the recorder
 """
@@ -22,7 +22,7 @@ def control(command, options):
     """The commands that ask the recorder something or turn a switch."""
     from PySide6.QtCore import QCoreApplication
     from timetracker import integration
-    application = QCoreApplication(sys.argv[:1])
+    _application = QCoreApplication(sys.argv[:1])  # D-Bus calls need one.
     try:
         if command == "status":
             if not integration.running():
@@ -41,8 +41,6 @@ def control(command, options):
     except (integration.IntegrationError, integration.Unavailable, OSError) as error:
         print(error, file=sys.stderr)
         return 1
-    finally:
-        del application
 
 
 def main(arguments):
