@@ -14,10 +14,10 @@ import subprocess
 import sys
 import time
 
-from desktop import (APPIMAGE, BASE, OUT, Pointer, TestWindow, activate, check, clear_rows, close_window, config,
-                     describe, desktop_entry, finish, install_appimage, integration, kwin, pump, recorder_pid, rows,
-                     run_appimage, set_settings, start_recorder, status, stop_recorder, today, wait_for, window_with,
-                     windows)
+from desktop import (APPIMAGE, BASE, OUT, Pointer, TestWindow, activate, application, check, clear_rows, close_window,
+                     config, describe, desktop_entry, finish, install_appimage, integration, kwin, pump, recorder_pid,
+                     rows, run_appimage, set_settings, start_recorder, status, stop_recorder, today, wait_for,
+                     window_with, windows)
 from PySide6.QtCore import ClassInfo, QObject, Slot
 from PySide6.QtDBus import QDBusConnection, QDBusMessage
 
@@ -312,6 +312,7 @@ def apps():
             QDBusConnection.sessionBus().send(signal)
 
 
+    application()  # Calls over D-Bus are answered only once there is one.
     saver = FakeScreenSaver()
     session = QDBusConnection.sessionBus()
     session.registerObject("/ScreenSaver", saver, QDBusConnection.RegisterOption.ExportAllSlots)
@@ -335,7 +336,10 @@ def apps():
 
     install_appimage()
     pointer = Pointer()
-    start_recorder()
+    run_appimage("recorder")
+    # The starting recorder asks this process for the lock state. A question to the
+    # recorder would hold this process until it answered, so none is asked yet.
+    pump(5)
     wait_for(lambda: status()["state"] == "recording")
     check("status reports no problems", status()["problem"] == "", status()["problem"])
 
