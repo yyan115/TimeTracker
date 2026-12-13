@@ -1,6 +1,7 @@
 """The application window, the backend its QML uses, and its theme and text size.
 """
 import configparser
+import contextlib
 from datetime import datetime, timedelta
 import json
 import os
@@ -9,10 +10,11 @@ import sys
 import time
 
 from PySide6.QtCore import (ClassInfo, Property, QAbstractListModel, QByteArray, QEvent, QModelIndex, QObject, Qt, QUrl,
-                            Signal, Slot)
+                            QSize, Signal, Slot)
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QPalette
+from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontMetrics, QIcon, QPainter, QPalette
 from PySide6.QtQml import QQmlApplicationEngine
+from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
@@ -26,6 +28,7 @@ THEMES = ("system", "light", "dark")
 SCHEMES = {name: Path(f"/usr/share/color-schemes/Breeze{name.title()}.colors") for name in ("light", "dark")}
 ZOOM_LEVELS = (0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0)
 WHEEL_STEP = 120  # One notch of a mouse wheel, in eighths of a degree.
+DARK_LIGHTNESS = 128  # A window color with less lightness than this belongs to a dark scheme.
 SCHEME_PROPERTY = "KDE_COLOR_SCHEME_PATH"  # Read by KDE's styles and icons.
 
 
@@ -64,7 +67,7 @@ def palette_from(path):
     window = roles[QPalette.ColorRole.Window]
     for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText):
         text = roles[role]
-        faded = QColor(*((a + b) // 2 for a, b in zip(text.getRgb()[:3], window.getRgb()[:3])))
+        faded = QColor(*((a + b) // 2 for a, b in zip(text.getRgb()[:3], window.getRgb()[:3], strict=True)))
         palette.setColor(QPalette.ColorGroup.Disabled, role, faded)
     return palette
 
@@ -141,7 +144,7 @@ class Appearance(QObject):
     @Property(bool, notify=changed)
     def dark(self):
         """Whether the colors in use are a dark scheme."""
-        return self.application.palette().color(QPalette.ColorRole.Window).lightness() < 128
+        return self.application.palette().color(QPalette.ColorRole.Window).lightness() < DARK_LIGHTNESS
 
     @Property(float, notify=changed)
     def zoom(self):
@@ -235,11 +238,42 @@ def _plain_look(name):
     return {"icon": "", "slot": -1}
 
 
+def _clock(field, seconds=False):
+    """The time of day of a row's start or end."""
+    return lambda model, row: config.time_text(datetime.fromtimestamp(getattr(row, field)), model.twelve, seconds)
+
+
+# What each role of the timeline shows of a row.
+TIMELINE_VALUES = {
+    # Rows shortly after midnight are headed by the day they are filed under.
+    "day": lambda model, row: history.day_label(
+        config.logical_date(datetime.fromtimestamp(row.start), model.day_start)),
+    "start": _clock("start", seconds=True),
+    "end": _clock("end", seconds=True),
+    "app": lambda model, row: row.app,
+    "title": lambda model, row: row.title,
+    "shownTitle": lambda model, row: without_app(row.title, row.app),
+    "duration": lambda model, row: history.format_duration(row.seconds),
+    "idle": lambda model, row: history.state_of(row) != history.ACTIVE,
+    "away": lambda model, row: history.state_of(row) == history.AWAY,
+    # Identifies the entry when it is deleted.
+    "stamp": lambda model, row: str(getattr(row, "origin", row.start)),
+    "startShort": _clock("start"),
+    "endShort": _clock("end"),
+    # Seconds since 1970, for marking the entry.
+    "startTime": lambda model, row: row.start,
+    "endTime": lambda model, row: row.end,
+    "icon": lambda model, row: model.decorate(row.app)["icon"],
+    "slot": lambda model, row: model.decorate(row.app)["slot"],
+}
+# The index of a list's invisible root item.
+NO_PARENT = QModelIndex()
+
+
 class TimelineModel(QAbstractListModel):
     """Rows of the selected period, newest first."""
 
-    ROLES = ("day", "start", "end", "app", "title", "shownTitle", "duration", "idle", "away", "stamp", "startShort",
-             "endShort", "startTime", "endTime", "icon", "slot")
+    ROLES = tuple(TIMELINE_VALUES)
 
     def __init__(self, decorate=None, parent=None):
         super().__init__(parent)
@@ -255,7 +289,7 @@ class TimelineModel(QAbstractListModel):
         self.twelve = twelve
         self.endResetModel()
 
-    def rowCount(self, parent=QModelIndex()):
+    def rowCount(self, parent=NO_PARENT):
         return 0 if parent.isValid() else len(self.rows)
 
     def roleNames(self):
@@ -265,30 +299,7 @@ class TimelineModel(QAbstractListModel):
         number = role - Qt.ItemDataRole.UserRole
         if not index.isValid() or not 0 <= number < len(self.ROLES):
             return None
-        row = self.rows[index.row()]
-        name = self.ROLES[number]
-        if name == "day":
-            # Rows shortly after midnight are headed by the day they are filed under.
-            return history.day_label(config.logical_date(datetime.fromtimestamp(row.start), self.day_start))
-        if name in ("start", "end"):
-            return config.time_text(datetime.fromtimestamp(getattr(row, name)), self.twelve, seconds=True)
-        if name in ("startShort", "endShort"):
-            return config.time_text(datetime.fromtimestamp(getattr(row, name[:-5])), self.twelve)
-        if name in ("startTime", "endTime"):
-            return getattr(row, name[:-4])  # Seconds since 1970, for marking the entry.
-        if name == "shownTitle":
-            return without_app(row.title, row.app)
-        if name in ("icon", "slot"):
-            return self.decorate(row.app)[name]
-        if name == "duration":
-            return history.format_duration(row.seconds)
-        if name == "idle":
-            return history.state_of(row) != history.ACTIVE
-        if name == "away":
-            return history.state_of(row) == history.AWAY
-        if name == "stamp":
-            return str(getattr(row, "origin", row.start))  # Identifies the entry when it is deleted.
-        return getattr(row, name)
+        return TIMELINE_VALUES[self.ROLES[number]](self, self.rows[index.row()])
 
 
 class TotalsModel(QAbstractListModel):
@@ -356,7 +367,7 @@ class TotalsModel(QAbstractListModel):
         self.rows[index] = self._app_row(app)
         self.dataChanged.emit(self.index(index), self.index(index))
 
-    def rowCount(self, parent=QModelIndex()):
+    def rowCount(self, parent=NO_PARENT):
         return 0 if parent.isValid() else len(self.rows)
 
     def roleNames(self):
@@ -383,10 +394,8 @@ class Backend(QObject):
         self._timeline = TimelineModel(self._decorate, self)
         self._totals = TotalsModel(self._decorate, self)
         self._known = {"apps": {}, "titles": {}}
-        try:
+        with contextlib.suppress(OSError):
             store.prune_marks(config.data_dir())  # The recorder never writes the marks, so this is the only writer.
-        except OSError:
-            pass
 
     def _today(self):
         return config.logical_date(datetime.now(), config.load()["dayStart"])
@@ -457,7 +466,8 @@ class Backend(QObject):
                           "state": s["state"],
                           "slot": -1 if s["state"] == history.AWAY else self._slots.get(s["app"], -1),
                           "text": f"{s['app']} · {at_time(s['at'])} to {at_time(s['at'] + s['seconds'])} · "
-                                  f"{history.format_duration(s['seconds'])}" + (" · Idle" if s["state"] == history.IDLE else "")}
+                                  f"{history.format_duration(s['seconds'])}"
+                                  + (" · Idle" if s["state"] == history.IDLE else "")}
                          for s in stretches],
             "marks": self._picture_marks(begins, day, at_time),
         })
@@ -481,7 +491,8 @@ class Backend(QObject):
 
     def _chart(self, key, search):
         """Focused time per day, split by app, for periods longer than a day."""
-        days = history.daily_totals(config.data_dir(), history.chart_days(config.data_dir(), key, self._today()), search)
+        wanted = history.chart_days(config.data_dir(), key, self._today())
+        days = history.daily_totals(config.data_dir(), wanted, search)
         highest = max((d["total"] for d in days), default=0)
         columns = []
         for item in days:
@@ -699,7 +710,8 @@ class Backend(QObject):
         """The text and period of a time field for a moment, and the date it falls on."""
         moment = datetime.fromtimestamp(stamp)
         text, period = config.time_parts(f"{moment.hour:02d}:{moment.minute:02d}", self._twelve())
-        return {"text": text, "period": period, "date": moment.date().isoformat(), "day": history.day_label(moment.date())}
+        return {"text": text, "period": period, "date": moment.date().isoformat(),
+                "day": history.day_label(moment.date())}
 
     @Slot(str, bool, result="QVariantMap")
     def timeParts(self, value, twelve):
@@ -883,9 +895,44 @@ def _restart_outdated_recorder():
         pass
 
 
+class IconProvider(QQuickImageProvider):
+    """Icons of the icon theme for the window. A symbol is drawn in the color asked for."""
+
+    # For an app whose desktop entry names no icon that exists.
+    FALLBACK = "application-x-executable"
+    # Used where the window does not say how large it wants the icon.
+    DEFAULT_SIZE = 32
+
+    def __init__(self):
+        super().__init__(QQuickImageProvider.ImageType.Pixmap)
+
+    def requestPixmap(self, identifier, size, requested):
+        """`identifier` is an icon name or a file path, with the color of a symbol after a "?"."""
+        name, _, color = identifier.partition("?")
+        icon = QIcon(name) if os.path.isabs(name) else QIcon.fromTheme(name, QIcon.fromTheme(self.FALLBACK))
+        edge = max(requested.width(), requested.height())
+        edge = edge if edge > 0 else self.DEFAULT_SIZE
+        pixmap = icon.pixmap(QSize(edge, edge), 1.0)  # The window asks in pixels of the screen.
+        if color and not pixmap.isNull():
+            painter = QPainter(pixmap)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceIn)
+            painter.fillRect(pixmap.rect(), QColor("#" + color))
+            painter.end()
+        return pixmap
+
+
+def new_application():
+    """The application, with the desktop's own file dialog through the XDG portal."""
+    os.environ["QT_QPA_PLATFORMTHEME"] = "xdgdesktopportal"
+    application = QApplication(sys.argv[:1])
+    del os.environ["QT_QPA_PLATFORMTHEME"]  # Programs started from the window choose their own.
+    return application
+
+
 def create(application):
     """Builds the window. Returns the QML engine and backend."""
     engine = QQmlApplicationEngine()
+    engine.addImageProvider("icon", IconProvider())
     backend = Backend(engine)
     appearance = Appearance(application, engine)
     engine.rootContext().setContextProperty("backend", backend)
@@ -903,12 +950,11 @@ def configure(application):
     application.setApplicationVersion(VERSION)
     application.setDesktopFileName(DESKTOP_ID)
     application.setWindowIcon(QIcon(str(Path(__file__).parent / "icon.svg")))
-    if not os.environ.get("QT_QUICK_CONTROLS_STYLE"):
-        QQuickStyle.setStyle("Basic")  # The window draws its own controls.
+    QQuickStyle.setStyle("Basic")  # The window draws its own controls.
 
 
 def run():
-    application = QApplication(sys.argv[:1])
+    application = new_application()
     configure(application)
     if _activate_running_instance():
         return 0

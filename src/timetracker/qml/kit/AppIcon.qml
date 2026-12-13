@@ -1,5 +1,4 @@
 import QtQuick
-import org.kde.kirigami as Kirigami
 
 // The icon of an app, or its first letter where the app has no icon.
 Item {
@@ -12,11 +11,11 @@ Item {
     implicitWidth: size
     implicitHeight: size
 
-    Kirigami.Icon {
+    Image {
         anchors.fill: parent
         visible: tile.icon !== ""
-        source: tile.icon.startsWith("/") ? "file://" + tile.icon : tile.icon
-        fallback: "application-x-executable"
+        source: tile.icon === "" ? "" : "image://icon/" + tile.icon
+        sourceSize: Qt.size(Math.round(tile.size * Screen.devicePixelRatio), Math.round(tile.size * Screen.devicePixelRatio))
     }
     Rectangle {
         anchors.fill: parent

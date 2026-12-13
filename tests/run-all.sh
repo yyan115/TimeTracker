@@ -22,7 +22,9 @@ run() {
 ./build.sh >/dev/null 2>&1 || { echo "FAIL  build"; exit 1; }
 rm -rf build/e2e
 
-run unit env QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -t tests
+# The Python inside the AppImage runs the unit tests, as it runs the program.
+PYTHON=build/AppDir/usr/python/bin/python3
+run unit env QT_QPA_PLATFORM=offscreen "$PYTHON" -m unittest discover -s tests -t tests
 run record python3 tests/e2e/session.py tests/e2e/record.py
 run apps python3 tests/e2e/session.py tests/e2e/apps.py --no-lockscreen
 for theme in light dark; do

@@ -19,6 +19,8 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
+# Scenarios run with the Python and Qt inside the built AppImage, as the program does.
+PYTHON = ROOT / "build" / "AppDir" / "usr" / "python" / "bin" / "python3"
 
 
 def session_processes(run_directory):
@@ -98,7 +100,7 @@ def main():
                       # Helper programs started on demand must find this desktop's display, or
                       # they crash.
                       "dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY\n"
-                      f"{shlex.quote(sys.executable)} -u {shlex.quote(str(scenario))} "
+                      f"{shlex.quote(str(PYTHON))} -u {shlex.quote(str(scenario))} "
                       f"> {shlex.quote(str(out / (scenario.stem + '.log')))} 2>&1\n"
                       f"echo $? > {shlex.quote(str(result))}\n")
     runner.chmod(0o700)

@@ -16,6 +16,7 @@ config_home = Path(os.environ["XDG_CONFIG_HOME"])
 config_home.mkdir(parents=True, exist_ok=True)
 scheme = "BreezeDark" if THEME == "dark" else "BreezeLight"
 shutil.copy(f"/usr/share/color-schemes/{scheme}.colors", config_home / "kdeglobals")
+os.environ["QT_QPA_PLATFORMTHEME"] = "xdgdesktopportal"  # As the program sets it for its file dialog.
 qt_application = QApplication(sys.argv[:1])
 
 from PySide6.QtCore import qInstallMessageHandler  # noqa: E402
