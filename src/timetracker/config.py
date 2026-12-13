@@ -53,11 +53,6 @@ def config_dir():
     return config_home() / FOLDER_NAME
 
 
-def runtime_dir():
-    base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
-    return Path(base) / FOLDER_NAME
-
-
 def ensure_private(path):
     """Creates a directory readable by the current user only."""
     path.mkdir(parents=True, exist_ok=True, mode=0o700)

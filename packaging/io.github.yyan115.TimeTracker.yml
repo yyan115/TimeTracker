@@ -17,16 +17,14 @@ finish-args:
   - --socket=fallback-x11
   - --share=ipc
   - --device=dri
-  # The window in front, the widget, reminders, the screen lock and suspend.
+  # The window in front, the widget, the screen lock and suspend. Reminders use the portal.
   - --talk-name=org.kde.KWin
   - --talk-name=org.kde.plasmashell
-  - --talk-name=org.freedesktop.Notifications
   - --talk-name=org.freedesktop.ScreenSaver
   - --system-talk-name=org.freedesktop.login1
-  # Records, settings and the status file, in the places every package of the program uses.
+  # Records and settings, in the places every package of the program uses.
   - --filesystem=xdg-data/time-tracker:create
   - --filesystem=xdg-config/time-tracker:create
-  - --filesystem=xdg-run/time-tracker:create
   - --filesystem=xdg-data/plasma/plasmoids:create
   # The names and icons of installed programs, the desktop's colors and the login entry.
   - --filesystem=host-os:ro

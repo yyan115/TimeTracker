@@ -206,9 +206,8 @@ def record():
     check("6 an excluded title is not saved", "secret" not in text and got[-1].app == "Editor" and got[-1].title == "",
           describe(got))
     check("6 the live view hides an excluded title", "secret" not in integration.call("Now"))
-    runtime = config.runtime_dir() / "status.json"
-    wait_for(lambda: '"title": ""' in runtime.read_text(), 15)
-    check("6 the widget status file holds no excluded title", "secret" not in runtime.read_text())
+    wait_for(lambda: '"title": ""' in integration.call("Status"), 15)
+    check("6 the status the widget reads holds no excluded title", "secret" not in integration.call("Status"))
     set_settings(excluded=["Private Browsing"])
     editor.send("title Chapter one")
 
@@ -274,8 +273,7 @@ def record():
     stop_recorder()
     loaded = subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
                              "isScriptLoaded", "s", "time-tracker-windows"], capture_output=True, text=True, check=False).stdout
-    check("stopping unloads the window reporter and removes the status file",
-          loaded.strip() == "b false" and not (config.runtime_dir() / "status.json").exists(), loaded.strip())
+    check("stopping unloads the window reporter", loaded.strip() == "b false", loaded.strip())
     check("stopping completes the last row", abs(rows()[-1].end - stopped_at) <= 2)
 
     print("== Screen lock")
@@ -568,8 +566,7 @@ def system():
         check(f"a stop of every program process ends cleanly (run {attempt + 1})",
               servers and stopped and "Traceback" not in noise and "Error" not in noise,
               f"{len(servers)} other processes; {noise.strip().splitlines()[-1:] }")
-        check(f"the last row is completed and the status file removed (run {attempt + 1})",
-              abs(rows()[-1].end - ended) <= 2 and not (config.runtime_dir() / "status.json").exists(),
+        check(f"the last row is completed (run {attempt + 1})", abs(rows()[-1].end - ended) <= 2,
               describe(rows()[-1:]))
 
     # At a stop the files can disappear before the recorder has finished. Here they

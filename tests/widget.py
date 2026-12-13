@@ -67,7 +67,7 @@ def switches():
     check("8 the switch reads on", integration.widget_enabled())
     code, output = command("autostart", "on")
     check("8 Start with PC adds the autostart entry", code == 0 and integration.autostart_file().exists()
-          and integration.menu_file().exists(), output)
+          and (FLATPAK or integration.menu_file().exists()), output)
 
     # Widget content area on the combined desktop.
     left, top = rightmost["x"] + frame["x"], rightmost["y"] + frame["y"]
@@ -144,8 +144,10 @@ def switches():
     # The recorder cannot use the internet, so the notification goes through notify-send.
     activate("Quarterly")
     monitor_log = open(OUT / f"{THEME}-notifications.log", "wb")
-    monitor = subprocess.Popen(["dbus-monitor", "--session",
-                                "interface='org.freedesktop.Notifications',member='Notify'"],
+    # A Flatpak's notifications go through the desktop's portal.
+    notified = ("interface='org.freedesktop.impl.portal.Notification',member='AddNotification'" if FLATPAK
+                else "interface='org.freedesktop.Notifications',member='Notify'")
+    monitor = subprocess.Popen(["dbus-monitor", "--session", notified],
                                stdout=monitor_log, stderr=subprocess.DEVNULL)
     pump(1)
     set_settings(reminders=[{"match": "Editor", "minutes": 1}])
@@ -160,11 +162,10 @@ def switches():
     screenshot(f"{THEME}-desktop-reminder")
     pump(15)
     text = (OUT / f"{THEME}-notifications.log").read_text(errors="replace")
-    # The AppImage names the icon file it installed, the Flatpak the icon it exports.
-    icon = f'string "{APP_ID}"' if FLATPAK else f'apps/{APP_ID}.svg"'
+    # The portal knows a Flatpak's name and icon from its app ID.
+    named = f'string "{APP_ID}"' in text if FLATPAK else f'apps/{APP_ID}.svg"' in text and 'string "desktop-entry"' in text
     check("n8 it is sent once, with its title and the app icon",
-          notifications() == 1 and '"Time limit reached"' in text and icon in text
-          and 'string "desktop-entry"' in text, f"{notifications()} sent")
+          notifications() == 1 and '"Time limit reached"' in text and named, f"{notifications()} sent")
     check("n8 the notification service accepted it", status()["problem"] == "", status()["problem"])
     monitor.kill()
     set_settings(reminders=[])

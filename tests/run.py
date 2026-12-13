@@ -101,8 +101,8 @@ def scenario_command(scenario, out, base):
         return [str(PYTHON), "-u", *script]
     # The window test sends keys and pointer input, which a sandboxed program may not, so
     # it is given the hidden desktop's display directly.
-    grants = ["--nosocket=wayland", "--filesystem=xdg-run/wayland-e2e", "--env=WAYLAND_DISPLAY=wayland-e2e",
-              f"--filesystem={ROOT}:ro", f"--filesystem={out}", f"--filesystem={base}", "--own-name=org.test.Harness"]
+    grants = ["--nosocket=wayland", f"--env=WAYLAND_DISPLAY={base / 'run' / 'wayland-e2e'}", f"--filesystem={base}",
+              f"--filesystem={ROOT}:ro", f"--filesystem={out}", "--own-name=org.test.Harness"]
     return ["flatpak", "run", *grants, "--command=python3", APP_ID, "-u", "-B", *script]
 
 
@@ -136,6 +136,9 @@ def run_scenario(name, scenario):
         LC_TIME="C",
         FLATPAK_USER_DIR=str(FLATPAK_INSTALLATION),
     )
+    if scenario.settings.get("TT_PACKAGE") == "flatpak":
+        # Where the desktop finds the entries and icons of installed Flatpaks.
+        environment["XDG_DATA_DIRS"] = f"{FLATPAK_INSTALLATION / 'exports' / 'share'}:/usr/local/share:/usr/share"
     # A test without input would otherwise meet the automatic screen lock after
     # five minutes. Tests of locking lock the screen themselves.
     (home / ".config").mkdir(parents=True, exist_ok=True)

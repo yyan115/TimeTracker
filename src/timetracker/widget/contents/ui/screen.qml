@@ -5,15 +5,15 @@ import org.kde.kirigami as Kirigami
 import org.kde.plasma.components as PlasmaComponents
 import org.kde.plasma.plasma5support as P5Support
 
-// The widget. It shows the status file written by the recorder.
+// The widget. It shows the status the recorder answers with.
 Item {
     id: root
 
     readonly property int second: 1000  // In milliseconds, as timers count.
     readonly property int minuteSeconds: 60
     readonly property int hourSeconds: 3600
-    // The recorder rewrites the file at least this often, and a much older file means it has stopped.
-    readonly property int writeSeconds: 10
+    // The recorder is asked this often, and a much older answer means it has stopped.
+    readonly property int askSeconds: 10
     readonly property int staleSeconds: 35
     // Text that matters less is drawn faded.
     readonly property real secondary: 0.7
@@ -23,9 +23,10 @@ Item {
 
     readonly property bool running: !!status && now - status.updated < staleSeconds
     readonly property string state_: running ? status.state : "stopped"
-    readonly property string readCommand: "cat -- \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/time-tracker/status.json\" 2>/dev/null"
     readonly property string recorder: "io.github.yyan115.TimeTracker.Recorder"
-    readonly property string pauseCommand: "busctl --user call " + recorder + " /Recorder " + recorder + " SetPaused b "
+    readonly property string call: "busctl --user --auto-start=no --json=short call " + recorder + " /Recorder " + recorder
+    readonly property string readCommand: call + " Status 2>/dev/null"
+    readonly property string pauseCommand: call + " SetPaused b "
 
     function duration(seconds) {
         seconds = Math.max(0, Math.floor(seconds));
@@ -36,7 +37,7 @@ Item {
         return seconds >= minuteSeconds ? minutes + "m" : seconds + "s";
     }
 
-    // Time that has passed since the file was written is added to the app in front.
+    // Time that has passed since the answer is added to the app in front.
     function topSeconds(entry) {
         const extra = running && status.current && status.current.app === entry.app && status.topLabel === "Today"
             ? now - status.updated : 0;
@@ -46,7 +47,8 @@ Item {
     function show(output) {
         now = Math.floor(Date.now() / second);
         try {
-            status = String(output || "").trim() === "" ? null : JSON.parse(output);
+            // busctl answers with {"type": "s", "data": [the status as JSON]}.
+            status = String(output || "").trim() === "" ? null : JSON.parse(JSON.parse(output).data[0]);
         } catch (error) {
             // Keeps the last good reading.
         }
@@ -54,7 +56,7 @@ Item {
 
     P5Support.DataSource {
         engine: "executable"
-        interval: root.writeSeconds * root.second
+        interval: root.askSeconds * root.second
         connectedSources: [root.readCommand]
         onNewData: function (source, data) { root.show(data.stdout); }
     }

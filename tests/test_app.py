@@ -1043,7 +1043,6 @@ class RecorderRequestTests(TemporaryHome):
         from timetracker.engine import Window
         self.application = QCoreApplication.instance() or QCoreApplication([])
         self.recorder = module.Recorder(self.application)
-        self.recorder.publish = lambda immediately: None
         self.now = datetime.now().replace(hour=12, minute=0, second=0, microsecond=0).timestamp()
         self.window = Window("1", "Editor", "editor", "notes", True)
         clock = patch.object(module.time, "time", lambda: self.now)
@@ -1205,7 +1204,6 @@ class ExclusionStateTests(TemporaryHome):
         from timetracker.engine import Window
         self.application = QCoreApplication.instance() or QCoreApplication([])
         recorder = module.Recorder(self.application)
-        recorder.publish = lambda immediately: None
         recorder.settings["excluded"] = ["Private Browsing", "diary"]
         recorder.engine.windows = [Window("1", "Editor", "editor", "My secret Diary", True)]
         recorder.note_matches(1000.5)

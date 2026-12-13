@@ -230,7 +230,6 @@ REPORTER = (Path(__file__).parent / "kwin" / "windows.js").read_text(encoding="u
 # The reporter sends the window list as soon as it starts.
 REPORT_TIMEOUT = 5.0
 MAX_REPORT = 2_000_000
-STATUS_SECONDS = 10.0
 REMINDER_SECONDS = 5.0
 MATCH_SECONDS = 10.0
 MATCH_SAVE_SECONDS = 30.0
@@ -239,7 +238,6 @@ SCRIPT_CHECK_SECONDS = 10.0
 SCRIPT_RETRY_SECONDS = 2.0
 SCREEN_CHECK_SECONDS = 10.0
 IDLE_RETRY_SECONDS = 30.0
-STATUS_BURST_SECONDS = 0.5  # Changes closer together than this are reported once.
 # Added to the idle limit for how far back a row may still be revised.
 REACH_MARGIN_SECONDS = 120
 # How long the desktop's services are given to answer.
@@ -321,6 +319,13 @@ class Totals:
         return self._previous[1], self._previous[2]
 
 
+def window_reporter():
+    """Where the script for KWin is put. KWin reads it by its path, and the settings
+    folder has the same one inside a Flatpak and outside.
+    """
+    return config.ensure_private(config.config_dir()) / "windows.js"
+
+
 class DesktopEvents(QObject):
     """Takes the desktop's signals. It is kept apart from the recorder, whose slots any
     program of the session can call.
@@ -346,7 +351,6 @@ class Recorder(QObject):
         self.application = application
         self.bus = QDBusConnection.sessionBus()
         self.data = config.ensure_private(config.data_dir())
-        self.runtime = config.ensure_private(config.runtime_dir())
         self.settings = config.load()
         self.writer = store.Writer(self.data)
         self.totals = Totals(self.data)
@@ -362,8 +366,6 @@ class Recorder(QObject):
         self.last_script_check = 0.0
         self.last_screen_check = 0.0
         self.last_idle_attempt = 0.0
-        self.last_status = ""
-        self.last_status_time = 0.0
         self.retention_day = None
         self.last_reminder_check = 0.0
         self.timer = None
@@ -425,7 +427,7 @@ class Recorder(QObject):
             self.problems["kwin"] = "KWin has not reported any windows."
         # Removes a copy left by a recorder that did not exit cleanly.
         self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", KWIN_SCRIPT_NAME)
-        script = self.runtime / "windows.js"
+        script = window_reporter()
         config.write_atomic(script, REPORTER)
         result = self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "loadScript",
                            str(script), KWIN_SCRIPT_NAME)
@@ -472,11 +474,9 @@ class Recorder(QObject):
     def input_idle(self):
         now = time.time()
         self.engine.set_idle(now, now - self.settings["idleSeconds"])
-        self.publish(True)
 
     def input_resumed(self):
         self.engine.set_active(time.time())
-        self.publish(True)
 
     # Desktop events
 
@@ -492,11 +492,9 @@ class Recorder(QObject):
 
     def screen_locked(self, locked):
         self.engine.set_locked(time.time(), locked)
-        self.publish(True)
 
     def sleep_changed(self, sleeping):
         self.engine.set_sleeping(time.time(), sleeping)
-        self.publish(True)
 
     @Slot(str)
     def Windows(self, report):
@@ -513,12 +511,8 @@ class Recorder(QObject):
             windows = [self.window(item) for item in items]
         except (ValueError, TypeError, KeyError):
             return
-        before = self.engine.current
         self.engine.set_windows(time.time(), windows)
         self.note_matches(time.time())
-        current = self.engine.current
-        changed = (before is None) != (current is None) or (current is not None and not current.same_content(before))
-        self.publish(changed)
 
     def window(self, item):
         title = str(item["title"])
@@ -585,7 +579,6 @@ class Recorder(QObject):
         if monotonic - self.last_reminder_check >= REMINDER_SECONDS:
             self.last_reminder_check = monotonic
             self.check_reminders(now)
-        self.publish(False)
 
     # Reminders
 
@@ -685,19 +678,6 @@ class Recorder(QObject):
             "problem": " ".join([*self.problems.values(), *self.settings_problem()]),
         }
 
-    def publish(self, immediately):
-        """Writes the status file that the widget reads."""
-        now = time.time()
-        monotonic = time.monotonic()
-        if not immediately and monotonic - self.last_status_time < STATUS_SECONDS:
-            return
-        if immediately and monotonic - self.last_status_time < STATUS_BURST_SECONDS:
-            self.last_status_time = monotonic - STATUS_SECONDS + 1  # Soon, on a coming tick.
-            return
-        self.last_status_time = monotonic
-        config.ensure_private(self.runtime)
-        config.write_atomic(self.runtime / "status.json", json.dumps(self.status(now)))
-
     # Requests from the app and widget
 
     @Slot(result=str)
@@ -723,8 +703,6 @@ class Recorder(QObject):
     def SetPaused(self, paused):
         config.save_paused(paused)
         self.engine.set_paused(time.time(), paused)
-        self.last_status_time = 0.0
-        self.publish(True)
 
     @Slot(str, result=bool)
     def SetSettings(self, text):
@@ -753,8 +731,6 @@ class Recorder(QObject):
         if previous["dayStart"] != self.settings["dayStart"]:
             self.totals.invalidate()
         self.apply_retention()
-        self.last_status_time = 0.0
-        self.publish(True)
 
     @Slot(str, result=int)
     def DeleteDays(self, text):
@@ -770,8 +746,6 @@ class Recorder(QObject):
         self.writer.forget(days)
         self.totals.invalidate()
         self.engine.update(now)
-        self.last_status_time = 0.0
-        self.publish(True)
         return removed
 
     @Slot(str, result=bool)
@@ -791,8 +765,6 @@ class Recorder(QObject):
         self.writer.forget([day])
         self.totals.invalidate()
         self.engine.update(now)
-        self.last_status_time = 0.0
-        self.publish(True)
         return found
 
     @Slot()
@@ -812,8 +784,7 @@ class Recorder(QObject):
         if self.script_attached:
             self.call("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", "unloadScript", KWIN_SCRIPT_NAME)
         self.stop_idle()
-        for name in ("status.json", "windows.js"):
-            (self.runtime / name).unlink(missing_ok=True)
+        window_reporter().unlink(missing_ok=True)
 
 
 def run():

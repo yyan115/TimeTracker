@@ -126,7 +126,14 @@ def _menu_text():
                                               f"StartupWMClass={APP_ID}\n")
 
 
+# What the portal last did for this process.
+_granted = {}
+
+
 def autostart_enabled():
+    # A Flatpak sees the autostart folder only if it was there when the program started.
+    if config.in_flatpak() and not autostart_file().parent.is_dir():
+        return _granted.get("autostart", False)
     return autostart_file().exists()
 
 
@@ -138,12 +145,12 @@ class _PortalAnswer(QObject):
 
     def __init__(self):
         super().__init__()
-        self.code = None
+        self.code, self.results = None, {}
         self.loop = QEventLoop()
 
     @Slot("uint", "QVariantMap")
     def response(self, code, results):
-        self.code = code
+        self.code, self.results = code, results
         self.loop.quit()
 
 
@@ -166,8 +173,9 @@ def _request_autostart(enabled):
         QTimer.singleShot(PORTAL_MILLISECONDS, answer.loop.quit)
         if answer.code is None:
             answer.loop.exec()
-    if answer.code != 0 or autostart_enabled() != enabled:
+    if answer.code != 0 or bool(answer.results.get("autostart")) != enabled:
         raise IntegrationError("The desktop did not change Launch at login.")
+    _granted["autostart"] = enabled
 
 
 def set_autostart(enabled):
