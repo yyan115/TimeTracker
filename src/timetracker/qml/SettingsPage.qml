@@ -755,7 +755,7 @@ Item {
                 anchors.centerIn: parent
                 width: control.symbolSize
                 height: width
-                name: "list-remove"
+                name: "value-decrease"
                 color: Theme.muted
             }
         }
@@ -770,7 +770,7 @@ Item {
                 anchors.centerIn: parent
                 width: control.symbolSize
                 height: width
-                name: "list-add"
+                name: "value-increase"
                 color: Theme.muted
             }
         }
