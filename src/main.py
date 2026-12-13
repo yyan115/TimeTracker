@@ -18,21 +18,8 @@ USAGE = f"""{APP_NAME} {VERSION}
 """
 
 
-def main(arguments):
-    command = arguments[0] if arguments else ""
-    if command == "recorder":
-        from timetracker import recorder
-        return recorder.run()
-    if command in ("", "open"):
-        from timetracker import app
-        return app.run()
-    if command in ("--help", "-h", "help"):
-        print(USAGE)
-        return 0
-    if command == "--version":
-        print(VERSION)
-        return 0
-
+def control(command, options):
+    """The commands that ask the recorder something or turn a switch."""
     from PySide6.QtCore import QCoreApplication
     from timetracker import integration
     application = QCoreApplication(sys.argv[:1])
@@ -43,24 +30,34 @@ def main(arguments):
                 return 1
             status = json.loads(integration.call("Status"))
             print(f"state={status['state']} paused={status['paused']} problem={status['problem'] or 'none'}")
-            return 0
-        if command in ("autostart", "widget") and arguments[1:] in (["on"], ["off"]):
-            enabled = arguments[1] == "on"
-            if command == "autostart":
-                integration.set_autostart(enabled)
-            else:
-                integration.set_widget(enabled)
-            print(f"{command} {arguments[1]}")
-            return 0
-        if command == "stop":
+        elif command == "stop":
             if integration.running():
                 integration.call("Quit")
-            return 0
+        else:
+            switch = integration.set_autostart if command == "autostart" else integration.set_widget
+            switch(options == ["on"])
+            print(f"{command} {options[0]}")
+        return 0
     except (integration.IntegrationError, integration.Unavailable, OSError) as error:
         print(error, file=sys.stderr)
         return 1
     finally:
         del application
+
+
+def main(arguments):
+    command, options = (arguments[0], arguments[1:]) if arguments else ("", [])
+    if command == "recorder":
+        from timetracker import recorder
+        return recorder.run()
+    if command in ("", "open"):
+        from timetracker import app
+        return app.run()
+    if command in ("--help", "-h", "help", "--version"):
+        print(VERSION if command == "--version" else USAGE)
+        return 0
+    if command in ("status", "stop") or (command in ("autostart", "widget") and options in (["on"], ["off"])):
+        return control(command, options)
     print(USAGE, file=sys.stderr)
     return 2
 

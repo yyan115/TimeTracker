@@ -8,6 +8,7 @@ overrides both. The state is worked out when time is shown, and the files stay a
 """
 from dataclasses import dataclass
 from datetime import date, timedelta
+import itertools
 import os
 
 from . import config, store
@@ -16,6 +17,8 @@ from . import config, store
 
 ACTIVE, IDLE, AWAY = "active", "idle", "away"
 DEFAULT_AWAY_SECONDS = 3600
+MINUTE_SECONDS = 60
+HOUR_SECONDS = 60 * MINUTE_SECONDS
 # Records that start no further than this after the previous one ended follow each other.
 JOIN_SECONDS = 2
 
@@ -70,7 +73,7 @@ def _with_marks(row, state, marks):
         cuts.update(t for t in (mark.start, mark.end) if row.start < t < row.end)
     points = sorted(cuts)
     pieces = []
-    for start, end in zip(points, points[1:]):
+    for start, end in itertools.pairwise(points):
         chosen = state
         for mark in relevant:  # A later mark wins.
             if mark.start <= start and end <= mark.end:
@@ -153,9 +156,9 @@ def read_day(root, day):
 
 def format_duration(seconds):
     seconds = int(seconds)
-    if seconds >= 3600:
+    if seconds >= HOUR_SECONDS:
         return f"{seconds // 3600}h {seconds % 3600 // 60:02d}m"
-    if seconds >= 60:
+    if seconds >= MINUTE_SECONDS:
         return f"{seconds // 60}m {seconds % 60:02d}s"
     return f"{seconds}s"
 
@@ -217,21 +220,15 @@ def _range_dates(value):
 def period_days(root, key, today):
     """The recorded days that belong to a period."""
     days = store.list_days(root)
-    if key == "today":
-        return [d for d in days if d == today]
-    if key == "yesterday":
-        return [d for d in days if d == today - timedelta(days=1)]
-    if key == "week":
-        return [d for d in days if today - timedelta(days=6) <= d <= today]
     kind, _, value = key.partition(":")
     if kind == "month":
         return [d for d in days if d.isoformat()[:7] == value]
     if kind == "day":
         return [d for d in days if d.isoformat() == value]
-    if kind == "range":
-        first, last = _range_dates(value)
-        return [d for d in days if first and last and first <= d <= last]
-    return []
+    yesterday = today - timedelta(days=1)
+    spans = {"today": (today, today), "yesterday": (yesterday, yesterday), "week": (today - timedelta(days=6), today)}
+    first, last = _range_dates(value) if kind == "range" else spans.get(key, (None, None))
+    return [d for d in days if first and last and first <= d <= last]
 
 
 def matches(row, needle):
@@ -405,6 +402,7 @@ def expired_days(root, today, keep_days):
 # Apps and titles offered for exclusions and reminders
 
 CHOICE_DAYS = 30
+NAMED_APPS = 3  # A deletion question names this many apps and counts the others.
 MAX_APPS = 8
 MAX_TITLES = 30
 
@@ -456,7 +454,8 @@ def describe_match(known, phrase, open_now=False):
     count = sum(needle in title.casefold() for title in known["titles"])
     parts = []
     if apps:
-        named = ", ".join(apps[:3]) + (f" and {len(apps) - 3} more" if len(apps) > 3 else "")
+        others = len(apps) - NAMED_APPS
+        named = ", ".join(apps[:NAMED_APPS]) + (f" and {others} more" if others > 0 else "")
         parts.append(f"{'app' if len(apps) == 1 else 'apps'} {named}")
     if count:
         parts.append(f"{count} {'title' if count == 1 else 'titles'}")

@@ -28,6 +28,8 @@ from .engine import (DESKTOP, Engine, Window, due_reminders, is_excluded, remind
 # messages are written directly.
 
 DISPLAY = 1
+HEADER = 8  # A Wayland message starts with the object's number, then its size and opcode.
+INPUT_IDLE_VERSION = 2  # From this version the idle notifier can leave playing video out.
 
 
 def string(value):
@@ -82,12 +84,12 @@ class Connection:
         if not data:
             raise ConnectionError("The display connection closed.")
         self.buffer += data
-        while len(self.buffer) >= 8:
+        while len(self.buffer) >= HEADER:
             target, word = struct.unpack_from("=II", self.buffer)
             size, opcode = word >> 16, word & 0xFFFF
-            if size < 8 or len(self.buffer) < size:
+            if size < HEADER or len(self.buffer) < size:
                 break
-            body, self.buffer = self.buffer[8:size], self.buffer[size:]
+            body, self.buffer = self.buffer[HEADER:size], self.buffer[size:]
             handler = self.handlers.get(target)
             if handler:
                 handler(opcode, body)
@@ -134,7 +136,7 @@ class IdleWatcher:
             connection.send(self.notification, 0)  # destroy
         self.notification = connection.new_id(self._event)
         # Version 2 measures input only, so a playing video does not hide idleness.
-        opcode = 2 if self.version >= 2 else 1
+        opcode = 2 if self.version >= INPUT_IDLE_VERSION else 1
         connection.send(self.notifier, opcode, uint(self.notification, int(seconds * 1000), self.seat))
         connection.roundtrip()
 
@@ -228,6 +230,12 @@ STATUS_SECONDS = 10.0
 REMINDER_SECONDS = 5.0
 MATCH_SECONDS = 10.0
 MATCH_SAVE_SECONDS = 30.0
+# How often the window reporter is checked, and how often while it has not answered.
+SCRIPT_CHECK_SECONDS = 10.0
+SCRIPT_RETRY_SECONDS = 2.0
+SCREEN_CHECK_SECONDS = 10.0
+IDLE_RETRY_SECONDS = 30.0
+STATUS_BURST_SECONDS = 0.5  # Changes closer together than this are reported once.
 
 
 class Totals:
@@ -531,12 +539,12 @@ class Recorder(QObject):
         now = time.time()
         monotonic = time.monotonic()
         waiting = not self.script_attached or self.awaiting_report is not None
-        if monotonic - self.last_script_check >= (2 if waiting else 10):
+        if monotonic - self.last_script_check >= (SCRIPT_RETRY_SECONDS if waiting else SCRIPT_CHECK_SECONDS):
             self.last_script_check = monotonic
             self.attach_script()
-        if monotonic - self.last_screen_check >= 10:
+        if monotonic - self.last_screen_check >= SCREEN_CHECK_SECONDS:
             self.check_screen()
-        if self.idle is None and monotonic - self.last_idle_attempt >= 30:
+        if self.idle is None and monotonic - self.last_idle_attempt >= IDLE_RETRY_SECONDS:
             self.start_idle()
         self.engine.tick(now)
         day = self.today(now)
@@ -651,7 +659,7 @@ class Recorder(QObject):
         monotonic = time.monotonic()
         if not immediately and monotonic - self.last_status_time < STATUS_SECONDS:
             return
-        if immediately and monotonic - self.last_status_time < 0.5:
+        if immediately and monotonic - self.last_status_time < STATUS_BURST_SECONDS:
             self.last_status_time = monotonic - STATUS_SECONDS + 1  # Soon, on a coming tick.
             return
         self.last_status_time = monotonic

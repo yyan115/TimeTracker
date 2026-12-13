@@ -3,6 +3,7 @@
 Only the recorder writes the day files. The row being recorded is the last line of
 its file and is rewritten in place as it grows. The recorder never writes the marks.
 """
+import contextlib
 import csv
 from dataclasses import dataclass, replace
 from datetime import date, datetime
@@ -94,10 +95,8 @@ def list_days(root):
     for name in names:
         match = FILE_NAME.fullmatch(name)
         if match:
-            try:
+            with contextlib.suppress(ValueError):
                 days.append(date.fromisoformat(match.group(1)))
-            except ValueError:
-                pass
     return sorted(days)
 
 
@@ -186,9 +185,9 @@ def find_row(root, start, app, title):
     """The day file that holds an entry, or None."""
     about = date.fromtimestamp(start)
     for day in list_days(root):
-        if abs((day - about).days) <= 1:
-            if any((r.start, r.app, r.title) == (start, app, title) for r in read_day(root, day)):
-                return day
+        near = abs((day - about).days) <= 1
+        if near and any((r.start, r.app, r.title) == (start, app, title) for r in read_day(root, day)):
+            return day
     return None
 
 
@@ -324,7 +323,8 @@ class Writer:
             handle = self.files[day]
             if handle.changed_outside():
                 continue
-            first = next((i for i, (_, row) in enumerate(handle.entries) if row.end > since or row.start >= since), None)
+            first = next((i for i, (_, row) in enumerate(handle.entries)
+                          if row.end > since or row.start >= since), None)
             if first is not None:
                 rows = []
                 for _, row in handle.entries[first:]:

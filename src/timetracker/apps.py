@@ -15,6 +15,12 @@ from . import APP_NAME, DESKTOP_ID, config
 
 # Identifiers that end in a long number carry no readable name.
 OPAQUE = re.compile(r"([_-]\d{3,}|^\d+)$")
+# A window title that stands in for a missing name is cut to this length.
+MAX_NAME = 60
+# An identifier such as org.kde.kate has this many dots at least.
+REVERSE_DNS_DOTS = 2
+# A name or icon that is not known yet is looked for again after this long.
+RESCAN_SECONDS = 60
 
 
 def application_dirs():
@@ -22,29 +28,39 @@ def application_dirs():
     return [config.data_home() / "applications"] + [Path(d) / "applications" for d in system.split(":") if d]
 
 
-def _parse(path):
-    name = wm_class = ""
+def read_desktop_entry(path):
+    """The keys of a desktop file's main group. A file that cannot be read has none."""
+    keys = {}
     inside = False
     try:
         with open(path, encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                line = line.strip()
+            for raw in handle:
+                line = raw.strip()
                 if line.startswith("["):
                     if inside:
                         break
                     inside = line == "[Desktop Entry]"
-                elif inside and line.startswith("Name="):
-                    name = line[5:].strip()
-                elif inside and line.startswith("StartupWMClass="):
-                    wm_class = line[15:].strip()
+                elif inside:
+                    key, separator, value = line.partition("=")
+                    if separator:
+                        keys[key.strip()] = value.strip()
     except OSError:
         pass
-    return name, wm_class
+    return keys
+
+
+def desktop_entries(directories):
+    """Each desktop file under the folders with its keys. Earlier folders come first."""
+    for directory in directories or application_dirs():
+        try:
+            paths = sorted(Path(directory).rglob("*.desktop"))
+        except OSError:
+            continue
+        for path in paths:
+            yield path, read_desktop_entry(path)
 
 
 class AppNames:
-    RESCAN_SECONDS = 60
-
     def __init__(self, directories=None):
         self.directories = directories
         self._by_file = {}
@@ -54,19 +70,13 @@ class AppNames:
     def _scan(self):
         # This program's own window, which has a menu entry only while a switch is on.
         self._by_file, self._by_class = {DESKTOP_ID: APP_NAME}, {}
-        for directory in self.directories or application_dirs():
-            try:
-                entries = sorted(Path(directory).rglob("*.desktop"))
-            except OSError:
+        for path, keys in desktop_entries(self.directories):
+            name, window_class = keys.get("Name"), keys.get("StartupWMClass")
+            if not name:
                 continue
-            for entry in entries:
-                name, wm_class = _parse(entry)
-                if not name:
-                    continue
-                # Earlier directories take precedence.
-                self._by_file.setdefault(entry.stem.casefold(), name)
-                if wm_class:
-                    self._by_class.setdefault(wm_class.casefold(), name)
+            self._by_file.setdefault(path.stem.casefold(), name)
+            if window_class:
+                self._by_class.setdefault(window_class.casefold(), name)
         self._scanned = time.monotonic()
 
     def _find(self, identifiers):
@@ -81,7 +91,7 @@ class AppNames:
         if self._scanned is None:
             self._scan()
         found = self._find(identifiers)
-        if not found and time.monotonic() - self._scanned > self.RESCAN_SECONDS:
+        if not found and time.monotonic() - self._scanned > RESCAN_SECONDS:
             self._scan()
             found = self._find(identifiers)
         if not found:
@@ -91,8 +101,8 @@ class AppNames:
     @staticmethod
     def _fallback(identifier, title):
         if identifier and OPAQUE.search(identifier) and title:
-            return title[:60]
-        if identifier.count(".") >= 2:  # Reverse-DNS identifier.
+            return title[:MAX_NAME]
+        if identifier.count(".") >= REVERSE_DNS_DOTS:
             last = identifier.rsplit(".", 1)[1]
             return last[:1].upper() + last[1:]
         return identifier or "Unknown"
@@ -102,27 +112,6 @@ class AppNames:
 
 # Apps without an icon are drawn with their first letter.
 FALLBACK = ""
-RESCAN_SECONDS = 60
-
-
-def _read_icon(path):
-    name = icon = ""
-    inside = False
-    try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            for line in handle:
-                line = line.strip()
-                if line.startswith("["):
-                    if inside:
-                        break
-                    inside = line == "[Desktop Entry]"
-                elif inside and line.startswith("Name="):
-                    name = line[5:].strip()
-                elif inside and line.startswith("Icon="):
-                    icon = line[5:].strip()
-    except OSError:
-        pass
-    return name, icon
 
 
 class AppIcons:
@@ -136,16 +125,11 @@ class AppIcons:
 
     def _scan(self):
         icons = {APP_NAME: str(self.own_icon)}
-        for directory in self.directories or application_dirs():
-            try:
-                entries = sorted(directory.rglob("*.desktop"))
-            except OSError:
-                continue
-            for entry in entries:
-                name, icon = _read_icon(entry)
-                if name and icon and entry.stem != DESKTOP_ID:
-                    # Stored names have commas removed, see appnames.
-                    icons.setdefault(" ".join(name.replace(",", " ").split()), icon)
+        for path, keys in desktop_entries(self.directories):
+            name, icon = keys.get("Name"), keys.get("Icon")
+            if name and icon and path.stem != DESKTOP_ID:
+                # Stored names have commas removed, as AppNames.name does.
+                icons.setdefault(" ".join(name.replace(",", " ").split()), icon)
         self._icons = icons
         self._scanned = time.monotonic()
 

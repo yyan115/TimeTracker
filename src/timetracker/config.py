@@ -62,7 +62,17 @@ def write_atomic(path, text, mode=0o600):
 
 TIME = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
 MODES = ("all", "hours", "off")
+TIME_FORMATS = ("system", "24", "12")
 MAX_REMINDERS = 50
+MAX_PHRASE = 200  # Longest phrase that is excluded or reminded about.
+MAX_RETENTION_DAYS = 36500
+MAX_IDLE_SECONDS = 3600  # The recorder can revise at most the last two hours of rows.
+MIN_AWAY_SECONDS = 60
+MAX_AWAY_SECONDS = 86400
+MAX_REMINDER_MINUTES = 1440
+HALF_DAY_HOURS = 12
+LAST_HOUR = 23
+LAST_MINUTE = 59
 # The default exclusion. Firefox and Zen add these words to private window titles.
 # The window shows it as the "Private windows" switch.
 PRIVATE_PHRASE = "Private Browsing"
@@ -89,6 +99,45 @@ def is_time(value):
     return isinstance(value, str) and TIME.fullmatch(value) is not None
 
 
+def _number(value, low, high):
+    """`value` if it is a number from `low` to `high`, else None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+        return None
+    return value
+
+
+def _copy_days(days, saved):
+    if not isinstance(saved, list):
+        return
+    for target, source in zip(days, saved, strict=False):
+        if not isinstance(source, dict):
+            continue
+        if source.get("mode") in MODES:
+            target["mode"] = source["mode"]
+        for key in ("from", "to"):
+            if is_time(source.get(key)):
+                target[key] = source[key]
+
+
+def _phrases(saved):
+    phrases = (item.strip()[:MAX_PHRASE] for item in saved if isinstance(item, str) and item.strip())
+    return list(dict.fromkeys(phrases))
+
+
+def _reminders(saved):
+    reminders = []
+    for item in saved:
+        if len(reminders) >= MAX_REMINDERS or not isinstance(item, dict):
+            continue
+        match, minutes = item.get("match"), _number(item.get("minutes"), 1, MAX_REMINDER_MINUTES)
+        if not isinstance(match, str) or not match.strip() or minutes is None:
+            continue
+        entry = {"match": match.strip()[:MAX_PHRASE], "minutes": int(minutes)}
+        if entry not in reminders:
+            reminders.append(entry)
+    return reminders
+
+
 def sanitize(raw):
     """Returns complete, valid settings. Invalid fields keep their default."""
     result = defaults()
@@ -96,47 +145,20 @@ def sanitize(raw):
         return result
     if is_time(raw.get("dayStart")):
         result["dayStart"] = raw["dayStart"]
-    days = raw.get("days")
-    if isinstance(days, list):
-        for target, source in zip(result["days"], days):
-            if not isinstance(source, dict):
-                continue
-            if source.get("mode") in MODES:
-                target["mode"] = source["mode"]
-            for key in ("from", "to"):
-                if is_time(source.get(key)):
-                    target[key] = source[key]
-    retention = raw.get("autoDeleteDays")
-    if isinstance(retention, (int, float)) and not isinstance(retention, bool) and 0 <= retention <= 36500:
-        result["autoDeleteDays"] = int(retention)
-    excluded = raw.get("excluded")
-    if isinstance(excluded, list):
-        phrases = []
-        for item in excluded:
-            if isinstance(item, str) and item.strip() and item.strip() not in phrases:
-                phrases.append(item.strip()[:200])
-        result["excluded"] = phrases
-    idle = raw.get("idleSeconds")
-    # The recorder can revise at most the last two hours of rows.
-    if isinstance(idle, (int, float)) and not isinstance(idle, bool) and 1 <= idle <= 3600:
-        result["idleSeconds"] = int(idle)
-    away = raw.get("awaySeconds")
-    if isinstance(away, (int, float)) and not isinstance(away, bool) and (away == 0 or 60 <= away <= 86400):
+    _copy_days(result["days"], raw.get("days"))
+    for key, low, high in (("autoDeleteDays", 0, MAX_RETENTION_DAYS), ("idleSeconds", 1, MAX_IDLE_SECONDS)):
+        number = _number(raw.get(key), low, high)
+        if number is not None:
+            result[key] = int(number)
+    away = _number(raw.get("awaySeconds"), 0, MAX_AWAY_SECONDS)
+    if away is not None and (away == 0 or away >= MIN_AWAY_SECONDS):
         result["awaySeconds"] = int(away)
-    if raw.get("timeFormat") in ("system", "24", "12"):
+    if raw.get("timeFormat") in TIME_FORMATS:
         result["timeFormat"] = raw["timeFormat"]
-    reminders = raw.get("reminders")
-    if isinstance(reminders, list):
-        for item in reminders:
-            if len(result["reminders"]) >= MAX_REMINDERS or not isinstance(item, dict):
-                continue
-            match, minutes = item.get("match"), item.get("minutes")
-            if (not isinstance(match, str) or not match.strip() or isinstance(minutes, bool)
-                    or not isinstance(minutes, (int, float)) or not 1 <= minutes <= 1440):
-                continue
-            entry = {"match": match.strip()[:200], "minutes": int(minutes)}
-            if entry not in result["reminders"]:
-                result["reminders"].append(entry)
+    if isinstance(raw.get("excluded"), list):
+        result["excluded"] = _phrases(raw["excluded"])
+    if isinstance(raw.get("reminders"), list):
+        result["reminders"] = _reminders(raw["reminders"])
     return result
 
 
@@ -254,8 +276,8 @@ def time_text(moment, twelve_hours, seconds=False):
     tail = f":{moment.second:02d}" if seconds else ""
     if not twelve_hours:
         return f"{moment.hour:02d}:{moment.minute:02d}{tail}"
-    hour = moment.hour % 12 or 12
-    return f"{hour}:{moment.minute:02d}{tail} {'AM' if moment.hour < 12 else 'PM'}"
+    hour = moment.hour % HALF_DAY_HOURS or HALF_DAY_HOURS
+    return f"{hour}:{moment.minute:02d}{tail} {'AM' if moment.hour < HALF_DAY_HOURS else 'PM'}"
 
 
 def time_parts(value, twelve_hours):
@@ -263,7 +285,7 @@ def time_parts(value, twelve_hours):
     hour, minute = (int(part) for part in value.split(":"))
     if not twelve_hours:
         return f"{hour:02d}:{minute:02d}", ""
-    return f"{hour % 12 or 12}:{minute:02d}", "AM" if hour < 12 else "PM"
+    return f"{hour % HALF_DAY_HOURS or HALF_DAY_HOURS}:{minute:02d}", "AM" if hour < HALF_DAY_HOURS else "PM"
 
 
 def parse_time(typed, period=""):
@@ -272,12 +294,12 @@ def parse_time(typed, period=""):
     if not match:
         return None
     hour, minute = int(match.group(1)), int(match.group(2) or 0)
-    if minute > 59:
+    if minute > LAST_MINUTE:
         return None
     if period:
-        if period not in ("AM", "PM") or not 1 <= hour <= 12:
+        if period not in ("AM", "PM") or not 1 <= hour <= HALF_DAY_HOURS:
             return None
-        hour = hour % 12 + (12 if period == "PM" else 0)
-    elif hour > 23:
+        hour = hour % HALF_DAY_HOURS + (HALF_DAY_HOURS if period == "PM" else 0)
+    elif hour > LAST_HOUR:
         return None
     return f"{hour:02d}:{minute:02d}"

@@ -151,7 +151,8 @@ def plasma(script):
     return str(values[0]).strip() if values else ""
 
 
-_FIND = f"var found = []; desktops().concat(panels()).forEach(function (c) {{ found = found.concat(c.widgets({json.dumps(WIDGET_ID)})); }});"
+_FIND = ("var found = []; desktops().concat(panels()).forEach(function (c) { "
+         f"found = found.concat(c.widgets({json.dumps(WIDGET_ID)})); }});")
 
 
 def widget_count():
@@ -240,10 +241,9 @@ def set_widget(enabled):
             shutil.rmtree(widget_dir(), ignore_errors=True)
             sync_menu()
             raise
-    else:
-        if widget_dir().exists():
-            plasma(_FIND + " found.forEach(function (w) { w.remove(); });")
-            shutil.rmtree(widget_dir())
+    elif widget_dir().exists():
+        plasma(_FIND + " found.forEach(function (w) { w.remove(); });")
+        shutil.rmtree(widget_dir())
     sync_menu()
 
 

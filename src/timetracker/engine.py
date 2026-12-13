@@ -18,10 +18,11 @@ DUPLICATE_SUFFIX = re.compile(r"\s<\d+>$")
 SPINNER_PUNCTUATION = "•·∙◦*"
 # Variation selectors and the joiner left behind by a removed emoji.
 INVISIBLE = "\ufe0e\ufe0f\u200d"
+BRAILLE = range(0x2800, 0x2900)  # The Unicode block of braille patterns.
 
 
 def _is_braille(character):
-    return 0x2800 <= ord(character) <= 0x28FF
+    return ord(character) in BRAILLE
 
 
 def normalize_title(title):
@@ -312,7 +313,8 @@ def due_reminders(reminders, seconds_by_entry, shown):
     for reminder in reminders:
         if reminder_key(reminder) in shown:
             continue
-        total = sum(seconds for (app, title), seconds in seconds_by_entry.items() if reminder_matches(reminder, app, title))
+        total = sum(seconds for (app, title), seconds in seconds_by_entry.items()
+                    if reminder_matches(reminder, app, title))
         if total >= reminder["minutes"] * 60:
             reached.append(reminder)
     return reached
