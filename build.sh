@@ -69,9 +69,6 @@ appimage() {
     done
     fetch icu.txt https://raw.githubusercontent.com/unicode-org/icu/release-73-2/icu4c/LICENSE \
         f3005e195ff74d8812cc1f182a1c446fab678d70a10e3dada497585befee5416
-    # The licenses of Qt
-    fetch lgpl-3.0.txt https://www.gnu.org/licenses/lgpl-3.0.txt e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118
-    fetch gpl-3.0.txt https://www.gnu.org/licenses/gpl-3.0.txt 3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986
 
     APPDIR=build/AppDir
     rm -rf "$APPDIR"
@@ -81,7 +78,7 @@ appimage() {
     "$PYTHON/bin/python3" -I -m pip install --quiet --no-index --no-deps --disable-pip-version-check \
         "$CACHE/$SHIBOKEN" "$CACHE/$PYSIDE"
     # The licenses of everything inside, with where to get the sources.
-    cp "$CACHE/lgpl-3.0.txt" "$CACHE/gpl-3.0.txt" "$CACHE/icu.txt" "$APPDIR/usr/share/licenses/"
+    cp packaging/lgpl-3.0.txt packaging/gpl-3.0.txt "$CACHE/icu.txt" "$APPDIR/usr/share/licenses/"
     cp "$CACHE"/LICENSE.*.txt "$APPDIR/usr/share/licenses/"
     cp packaging/THIRD_PARTY.txt "$APPDIR/usr/share/licenses/"
 

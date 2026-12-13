@@ -39,7 +39,7 @@ Turn on **Launch at login** in Settings to record after every sign-in. **Desktop
 
 The AppImage is written to `build/time-tracker.appimage`. The first build downloads Python, Qt and the AppImage tools at fixed versions and checks them against fixed checksums. The Flatpak is written to `build/time-tracker.flatpak` and uses KDE's runtime from Flathub.
 
-`tests/run.py` builds both and runs every test in a hidden desktop of its own, which needs a KDE Plasma system and takes about 40 minutes. `tests/run.py unit` runs the unit tests alone.
+`tests/run.py` builds both and runs every test in a hidden desktop of its own, which needs a KDE Plasma system and Flatpak, and takes about an hour and a half. `tests/run.py unit` runs the unit tests alone.
 
 ## Contributing
 

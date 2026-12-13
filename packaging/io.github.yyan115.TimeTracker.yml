@@ -51,7 +51,7 @@ modules:
       - install -Dm644 packaging/io.github.yyan115.TimeTracker.desktop -t /app/share/applications
       - install -Dm644 packaging/io.github.yyan115.TimeTracker.metainfo.xml -t /app/share/metainfo
       - install -Dm644 src/timetracker/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.yyan115.TimeTracker.svg
-      - install -Dm644 LICENSE -t /app/share/licenses/io.github.yyan115.TimeTracker
+      - install -Dm644 LICENSE packaging/THIRD_PARTY.txt packaging/lgpl-3.0.txt packaging/gpl-3.0.txt -t /app/share/licenses/io.github.yyan115.TimeTracker
     sources:
       - type: dir
         path: ..

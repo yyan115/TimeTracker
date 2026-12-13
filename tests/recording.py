@@ -569,31 +569,33 @@ def system():
         check(f"the last row is completed (run {attempt + 1})", abs(rows()[-1].end - ended) <= 2,
               describe(rows()[-1:]))
 
-    # At a stop the files can disappear before the recorder has finished. Here they
-    # are removed first, and the recorder is then made to load its reporter again.
-    start_recorder()
-    wait_for(lambda: status()["state"] == "recording")
-    pid, servers = recorder_pid(), helper_processes()
-    log_start = (OUT / "program.log").stat().st_size
-    image = next(Path(argument).parents[3] for argument in
-                 Path(f"/proc/{pid}/cmdline").read_bytes().decode().split("\0") if argument.endswith("main.py"))
-    for process in servers:
-        os.kill(process, signal.SIGTERM)
-    check("the program's files are gone while the recorder still runs",
-          wait_for(lambda: not (image / "usr").exists(), 10) and integration.running(), str(image))
-    subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
-                    "unloadScript", "s", "time-tracker-windows"], capture_output=True, check=False)
-    pump(14)
-    activate("Dungeon")
-    pump(3)
-    ended = time.time()
-    os.kill(pid, signal.SIGTERM)
-    wait_for(lambda: not integration.running(), 15)
-    pump(1)
-    noise = (OUT / "program.log").read_bytes()[log_start:].decode(errors="replace")
-    check("the recorder needs none of its files after starting",
-          "Traceback" not in noise and "Error" not in noise, str(noise.strip().splitlines()[-1:]))
-    check("it still closes the last row", rows() and abs(rows()[-1].end - ended) <= 2, describe(rows()[-1:]))
+    # The AppImage's files are served by a process, so at a stop they can disappear before
+    # the recorder has finished. A Flatpak's cannot. Here they are removed first, and the
+    # recorder is then made to load its reporter again.
+    if not FLATPAK:
+        start_recorder()
+        wait_for(lambda: status()["state"] == "recording")
+        pid, servers = recorder_pid(), helper_processes()
+        log_start = (OUT / "program.log").stat().st_size
+        image = next(Path(argument).parents[3] for argument in
+                     Path(f"/proc/{pid}/cmdline").read_bytes().decode().split("\0") if argument.endswith("main.py"))
+        for process in servers:
+            os.kill(process, signal.SIGTERM)
+        check("the program's files are gone while the recorder still runs",
+              wait_for(lambda: not (image / "usr").exists(), 10) and integration.running(), str(image))
+        subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
+                        "unloadScript", "s", "time-tracker-windows"], capture_output=True, check=False)
+        pump(14)
+        activate("Dungeon")
+        pump(3)
+        ended = time.time()
+        os.kill(pid, signal.SIGTERM)
+        wait_for(lambda: not integration.running(), 15)
+        pump(1)
+        noise = (OUT / "program.log").read_bytes()[log_start:].decode(errors="replace")
+        check("the recorder needs none of its files after starting",
+              "Traceback" not in noise and "Error" not in noise, str(noise.strip().splitlines()[-1:]))
+        check("it still closes the last row", rows() and abs(rows()[-1].end - ended) <= 2, describe(rows()[-1:]))
     x11.kill()
 
     print("== Start with PC")
