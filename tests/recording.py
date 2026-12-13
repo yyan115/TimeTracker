@@ -14,12 +14,13 @@ import subprocess
 import sys
 import time
 
-from desktop import (APPIMAGE, BASE, OUT, Pointer, TestWindow, activate, application, check, clear_rows, close_window,
-                     config, describe, desktop_entry, finish, install_appimage, integration, kwin, pump, recorder_pid,
-                     rows, run_appimage, set_settings, start_recorder, status, stop_recorder, today, wait_for,
+from desktop import (APPIMAGE, BASE, FLATPAK, OUT, Pointer, TestWindow, activate, application, check, clear_rows, close_window,
+                     config, describe, desktop_entry, finish, install_program, integration, kwin, pump, program, recorder_pid,
+                     rows, run_program, session_processes, set_settings, start_recorder, status, stop_recorder, today, wait_for,
                      window_with, windows)
 from PySide6.QtCore import ClassInfo, QObject, Slot
 from PySide6.QtDBus import QDBusConnection, QDBusMessage
+from timetracker import APP_ID
 
 
 def record():
@@ -28,21 +29,22 @@ def record():
         return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
 
 
-    install_appimage()
+    install_program()
     desktop_entry("test.editor", "Editor")
     desktop_entry("test.game", "Game")
 
     print("== Opening the program")
-    program = run_appimage()
-    check("1 running the AppImage opens the window", wait_for(lambda: window_with("Time Tracker"), 30))
+    opened = run_program()
+    check("1 running the program opens the window", wait_for(lambda: window_with("Time Tracker"), 30))
     check("1 opening the window starts the recorder", wait_for(integration.running))
     pid = recorder_pid()
-    second = run_appimage()
+    second = run_program()
     second.wait(timeout=30)
     check("1 a second launch does not open a second window",
           len([w for w in windows() if "Time Tracker" in w["title"]]) == 1)
     close_window("Time Tracker")
-    program.wait(timeout=30)
+    if not FLATPAK:  # "flatpak run" returns when the last process of the sandbox ends.
+        opened.wait(timeout=30)
     pump(2)
     check("recorder keeps running after the window is closed", integration.running() and recorder_pid() == pid)
 
@@ -334,9 +336,9 @@ def apps():
         return (config.data_dir() / f"{today().isoformat()}.csv").read_text()
 
 
-    install_appimage()
+    install_program()
     pointer = Pointer()
-    run_appimage("recorder")
+    run_program("recorder")
     # The starting recorder asks this process for the lock state. A question to the
     # recorder would hold this process until it answered, so none is asked yet.
     pump(5)
@@ -517,7 +519,7 @@ sleep 600
 
 
 def system():
-    install_appimage()
+    install_program()
     desktop_entry("test.editor", "Editor")
     start_recorder()
     wait_for(lambda: status()["state"] == "recording")
@@ -538,18 +540,12 @@ def system():
     print("== Logout")
 
 
-    def image_processes():
-        """The processes that serve the AppImage's files, in this test desktop only."""
-        marker = f"XDG_RUNTIME_DIR={BASE / 'run'}".encode()
-        found = []
-        for entry in Path("/proc").iterdir():
-            try:
-                if (entry.name.isdigit() and (entry / "comm").read_text().startswith("time-tracker")
-                        and marker in (entry / "environ").read_bytes().split(b"\0")):
-                    found.append(int(entry.name))
-            except OSError:
-                pass
-        return found
+    def helper_processes():
+        """The processes that run the program beside Python: the server of the AppImage's
+        files, or the Flatpak's sandbox and bus proxy.
+        """
+        names = (b"bwrap", b"xdg-dbus-proxy") if FLATPAK else (b"time-tracker.appimage",)
+        return session_processes(lambda command: command[0].rsplit(b"/", 1)[-1] in names)
 
 
     # The login system stops every process of the program at once, including the one
@@ -560,7 +556,7 @@ def system():
             wait_for(lambda: status()["state"] == "recording")
         activate("Dungeon")
         pump(3)
-        pid, servers = recorder_pid(), image_processes()
+        pid, servers = recorder_pid(), helper_processes()
         log_start = (OUT / "program.log").stat().st_size
         ended = time.time()
         for process in [*servers, pid]:
@@ -571,7 +567,7 @@ def system():
         noise = (OUT / "program.log").read_bytes()[log_start:].decode(errors="replace")
         check(f"a stop of every program process ends cleanly (run {attempt + 1})",
               servers and stopped and "Traceback" not in noise and "Error" not in noise,
-              f"{len(servers)} file server processes; {noise.strip().splitlines()[-1:] }")
+              f"{len(servers)} other processes; {noise.strip().splitlines()[-1:] }")
         check(f"the last row is completed and the status file removed (run {attempt + 1})",
               abs(rows()[-1].end - ended) <= 2 and not (config.runtime_dir() / "status.json").exists(),
               describe(rows()[-1:]))
@@ -580,7 +576,7 @@ def system():
     # are removed first, and the recorder is then made to load its reporter again.
     start_recorder()
     wait_for(lambda: status()["state"] == "recording")
-    pid, servers = recorder_pid(), image_processes()
+    pid, servers = recorder_pid(), helper_processes()
     log_start = (OUT / "program.log").stat().st_size
     image = next(Path(argument).parents[3] for argument in
                  Path(f"/proc/{pid}/cmdline").read_bytes().decode().split("\0") if argument.endswith("main.py"))
@@ -604,17 +600,18 @@ def system():
     x11.kill()
 
     print("== Start with PC")
-    subprocess.run([str(APPIMAGE), "autostart", "on"], capture_output=True, check=True)
+    subprocess.run(program("autostart", "on"), capture_output=True, check=True)
     generator = Path("/usr/lib/systemd/user-generators/systemd-xdg-autostart-generator")
     units = config.data_home().parent / "units"
     units.mkdir(parents=True)
     subprocess.run([str(generator), str(units), str(units), str(units)], check=True,
                    env={**os.environ, "XDG_CONFIG_HOME": os.environ["XDG_CONFIG_HOME"], "XDG_CONFIG_DIRS": "/nonexistent"})
-    unit = next(units.glob("app-time*tracker@autostart.service"), None)
+    unit = next(units.glob(f"app-{APP_ID}@autostart.service"), None)
     text = unit.read_text() if unit else ""
     line = next((entry for entry in text.splitlines() if entry.startswith("ExecStart=")), "")
+    starts = APP_ID if FLATPAK else str(APPIMAGE)
     check("7 the login system turns the entry into a service that starts the recorder",
-          str(APPIMAGE) in line and "recorder" in line, line or str(list(units.iterdir())))
+          starts in line and "recorder" in line, line or str(list(units.iterdir())))
     finish()
 
 
@@ -632,13 +629,13 @@ def scripts():
         scripting("start")
 
 
-    install_appimage()
+    install_program()
     # Leaves one other script loaded, holding the number the next script will get.
     other_script("other-one")
     other_script("other-two")
     scripting("unloadScript", "s", "other-one")
 
-    run_appimage("recorder")
+    run_program("recorder")
     wait_for(integration.running)
     recording = wait_for(lambda: status()["state"] == "recording", 20)
     pump(3)

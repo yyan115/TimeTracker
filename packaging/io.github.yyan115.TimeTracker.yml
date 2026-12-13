@@ -1,0 +1,58 @@
+app-id: io.github.yyan115.TimeTracker
+runtime: org.kde.Platform
+runtime-version: '6.11'
+sdk: org.kde.Sdk
+base: io.qt.PySide.BaseApp
+base-version: '6.11'
+command: time-tracker
+build-options:
+  env:
+    BASEAPP_REMOVE_WEBENGINE: '1'
+    BASEAPP_DISABLE_NUMPY: '1'
+cleanup-commands:
+  - /app/cleanup-BaseApp.sh
+
+finish-args:
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  # The window in front, the widget, reminders, the screen lock and suspend.
+  - --talk-name=org.kde.KWin
+  - --talk-name=org.kde.plasmashell
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.freedesktop.ScreenSaver
+  - --system-talk-name=org.freedesktop.login1
+  # Records, settings and the status file, in the places every package of the program uses.
+  - --filesystem=xdg-data/time-tracker:create
+  - --filesystem=xdg-config/time-tracker:create
+  - --filesystem=xdg-run/time-tracker:create
+  - --filesystem=xdg-data/plasma/plasmoids:create
+  # The names and icons of installed programs, the desktop's colors and the login entry.
+  - --filesystem=host-os:ro
+  - --filesystem=xdg-data/applications:ro
+  - --filesystem=xdg-data/icons:ro
+  - --filesystem=xdg-data/flatpak/exports:ro
+  - --filesystem=/var/lib/flatpak/exports:ro
+  - --filesystem=xdg-config/kdeglobals:ro
+  - --filesystem=xdg-config/autostart:ro
+
+modules:
+  - name: time-tracker
+    buildsystem: simple
+    build-commands:
+      - install -d /app/bin /app/share/time-tracker
+      - cp -r src/main.py src/timetracker /app/share/time-tracker/
+      - printf '#!/bin/sh\nexec python3 -B /app/share/time-tracker/main.py "$@"\n' > /app/bin/time-tracker
+      - chmod 755 /app/bin/time-tracker
+      - install -Dm644 packaging/io.github.yyan115.TimeTracker.desktop -t /app/share/applications
+      - install -Dm644 packaging/io.github.yyan115.TimeTracker.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 src/timetracker/icon.svg /app/share/icons/hicolor/scalable/apps/io.github.yyan115.TimeTracker.svg
+      - install -Dm644 LICENSE -t /app/share/licenses/io.github.yyan115.TimeTracker
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - .git
+          - build
+          - .build-tools

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Builds the AppImage and runs the tests.
+"""Builds the AppImage and the Flatpak and runs the tests.
 
-    tests/run.py                 everything, about 40 minutes, mostly real delays
+    tests/run.py                 everything, on both packages, mostly real delays
     tests/run.py unit window     only the named parts
+    tests/run.py flatpak-record  a part on the Flatpak
 
 Each scenario runs inside a private, hidden KDE desktop. A virtual KWin gets its own
 session bus, runtime directory and home folder, so nothing in the real session is read
@@ -27,6 +28,9 @@ ROOT = TESTS.parent
 LOGS = ROOT / "build" / "test-results"
 # Tests run with the Python and Qt inside the built AppImage, as the program does.
 PYTHON = ROOT / "build" / "AppDir" / "usr" / "python" / "bin" / "python3"
+APP_ID = "io.github.yyan115.TimeTracker"
+# The Flatpak under test is installed apart from the user's own programs.
+FLATPAK_INSTALLATION = ROOT / "build" / "flatpak-test"
 # No program error or screen warning may appear in any log, even where every check passed.
 NOISE = re.compile(r"Traceback|recursive rearrange|Binding loop|timetracker/[^ ]*\.qml:[0-9]+|\.mount_[^ ]*\.qml:[0-9]+")
 
@@ -41,6 +45,7 @@ class Scenario(NamedTuple):
     xwayland: bool = False
     no_lockscreen: bool = False
     timeout: int = 900
+    sandboxed: bool = False  # Whether the test itself runs inside the Flatpak.
 
 
 SCENARIOS = {
@@ -55,6 +60,13 @@ SCENARIOS = {
     "system": Scenario("recording.py", ("system",), xwayland=True),
     "scripts": Scenario("recording.py", ("scripts",)),
 }
+# The recorder, window and widget scenarios again on the Flatpak. The window test runs
+# inside its sandbox, with the Python, Qt and program that are installed there.
+SCENARIOS.update({
+    f"flatpak-{name}": scenario._replace(settings={**scenario.settings, "TT_PACKAGE": "flatpak"},
+                                         sandboxed=name.startswith("window"))
+    for name, scenario in list(SCENARIOS.items()) if name != "layout"
+})
 # Run by name only: the pictures of the README.
 EXTRA = {"screenshots": Scenario("screenshots.py", width=1920, height=1200)}
 
@@ -81,6 +93,17 @@ def clean_up(base):
     mounts = subprocess.run(["findmnt", "-rn", "-o", "TARGET"], capture_output=True, text=True, check=False).stdout.split("\n")
     for target in sorted((m for m in mounts if m.startswith(str(base))), reverse=True):
         subprocess.run(["fusermount3", "-u", "-z", target], capture_output=True, check=False)
+
+
+def scenario_command(scenario, out, base):
+    script = [str(TESTS / scenario.file), *scenario.arguments]
+    if not scenario.sandboxed:
+        return [str(PYTHON), "-u", *script]
+    # The window test sends keys and pointer input, which a sandboxed program may not, so
+    # it is given the hidden desktop's display directly.
+    grants = ["--nosocket=wayland", "--filesystem=xdg-run/wayland-e2e", "--env=WAYLAND_DISPLAY=wayland-e2e",
+              f"--filesystem={ROOT}:ro", f"--filesystem={out}", f"--filesystem={base}", "--own-name=org.test.Harness"]
+    return ["flatpak", "run", *grants, "--command=python3", APP_ID, "-u", "-B", *script]
 
 
 def run_scenario(name, scenario):
@@ -111,6 +134,7 @@ def run_scenario(name, scenario):
         PYTHONDONTWRITEBYTECODE="1", TT_ROOT=str(ROOT), TT_OUT=str(out), TT_BASE=str(base),
         # The 24-hour format, whatever the desktop of the person running the tests uses.
         LC_TIME="C",
+        FLATPAK_USER_DIR=str(FLATPAK_INSTALLATION),
     )
     # A test without input would otherwise meet the automatic screen lock after
     # five minutes. Tests of locking lock the screen themselves.
@@ -124,7 +148,7 @@ def run_scenario(name, scenario):
                       # Helper programs started on demand must find this desktop's display, or
                       # they crash.
                       "dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY\n"
-                      f"{shlex.join([str(PYTHON), '-u', str(TESTS / scenario.file), *scenario.arguments])} "
+                      f"{shlex.join(scenario_command(scenario, out, base))} "
                       f"> {shlex.quote(str(log))} 2>&1\n"
                       f"echo $? > {shlex.quote(str(result))}\n")
     runner.chmod(0o700)
@@ -163,6 +187,14 @@ def run_scenario(name, scenario):
     return code, log.read_text() if log.exists() else ""
 
 
+def install_flatpak():
+    """Installs the built Flatpak for the tests, on the system's KDE runtime."""
+    environment = {**os.environ, "FLATPAK_USER_DIR": str(FLATPAK_INSTALLATION)}
+    return subprocess.run(["flatpak", "install", "--user", "--noninteractive", "--assumeyes", "--reinstall",
+                           "--bundle", str(ROOT / "build" / "time-tracker.flatpak")],
+                          env=environment, capture_output=True, text=True, check=False)
+
+
 def run_unit_tests():
     done = subprocess.run([str(PYTHON), "-m", "unittest", "discover", "-s", str(TESTS), "-t", str(TESTS)], cwd=ROOT,
                           env={**os.environ, "QT_QPA_PLATFORM": "offscreen", "PYTHONDONTWRITEBYTECODE": "1"},
@@ -185,12 +217,20 @@ def main(names):
     if unknown:
         print(f"Unknown: {' '.join(unknown)}. Parts: unit {' '.join(SCENARIOS)} {' '.join(EXTRA)}", file=sys.stderr)
         return 2
-    built = subprocess.run([str(ROOT / "build.sh")], capture_output=True, text=True, check=False)
+    chosen = names or ("unit", *SCENARIOS)
+    flatpak = any(name.startswith("flatpak-") for name in chosen)
+    built = subprocess.run([str(ROOT / "build.sh"), "both" if flatpak else "appimage"], capture_output=True, text=True,
+                           check=False)
     if built.returncode:
         print("FAIL  build", built.stderr[-2000:], sep="\n")
         return 1
+    if flatpak:
+        installed = install_flatpak()
+        if installed.returncode:
+            print("FAIL  Flatpak installation", installed.stderr[-2000:], sep="\n")
+            return 1
     good = True
-    for name in names or ("unit", *SCENARIOS):
+    for name in chosen:
         if name == "unit":
             good &= report(name, *run_unit_tests())
             continue

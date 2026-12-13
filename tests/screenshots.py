@@ -1,13 +1,14 @@
 """The pictures of the README, taken with made-up data.
 
 Run with: tests/run.py screenshots
-The pictures go to build/test-results/screenshots. They all have the same size.
+The pictures go to build/test-results/screenshots. They all have the same size. The
+README shows them in two rows, the light ones above the dark ones.
 """
 from datetime import timedelta
 import os
 import time
 
-from desktop import (APPIMAGE, OUT, TestWindow, activate, check, config, finish, install_appimage, pump,
+from desktop import (APPIMAGE, OUT, TestWindow, activate, check, config, finish, install_program, pump,
                      set_settings, start_recorder, stop_recorder, today, window_application)
 
 qt_application, screen_warnings = window_application()
@@ -20,7 +21,7 @@ WIDTH, HEIGHT = 1000, 720
 target = OUT
 target.mkdir(exist_ok=True)
 os.environ["APPIMAGE"] = str(APPIMAGE)
-install_appimage()
+install_program()
 desktop.sample_entries()
 base = today()
 desktop.write_history(base, days=30)
@@ -85,11 +86,14 @@ def show_calendar():
     interface.click("period_custom")
 
 
-SCREENS = (("today", show_today), ("history-day", show_day), ("history-week", show_week), ("calendar", show_calendar))
-for name, show in SCREENS:
+SCREENS = (("today", "light", show_today), ("history-day", "light", show_day),
+           ("history-week", "dark", show_week), ("calendar", "dark", show_calendar))
+appearance = window.property("appearance")
+for name, theme, show in SCREENS:
+    appearance.setTheme(theme)
     show()
     shot(name)
-check("every picture was taken", all((target / f"{name}.png").exists() for name, _ in SCREENS), str(target))
+check("every picture was taken", all((target / f"{name}.png").exists() for name, _, _ in SCREENS), str(target))
 stop_recorder()
 for other in windows:
     other.close()

@@ -8,7 +8,7 @@ from datetime import timedelta
 import os
 import time
 
-from desktop import (APPIMAGE, OUT, TestWindow, activate, check, finish, install_appimage, pump, set_settings,
+from desktop import (APPIMAGE, OUT, TestWindow, activate, check, finish, install_program, pump, set_settings,
                      start_recorder, stop_recorder, today, window_application)
 from PySide6.QtCore import QRectF
 from PySide6.QtGui import QFontInfo
@@ -318,7 +318,7 @@ SIZES = ((960, 680), (1920, 1080), (3440, 1440), (1080, 1920), (720, 480))
 ZOOMS = tuple(float(z) for z in os.environ.get("TT_ZOOMS", "1.0,1.5,2.0").split(","))
 
 os.environ["APPIMAGE"] = str(APPIMAGE)
-install_appimage()
+install_program()
 desktop.sample_entries()
 base = today()
 desktop.write_history(base)

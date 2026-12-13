@@ -12,14 +12,19 @@ import sys
 import time
 
 from PySide6.QtCore import ClassInfo, QCoreApplication, QObject, Slot, qInstallMessageHandler
-from PySide6.QtDBus import QDBusConnection
+from PySide6.QtDBus import QDBusConnection, QDBusMessage
 
 ROOT = Path(os.environ["TT_ROOT"])
 OUT = Path(os.environ["TT_OUT"])
 BASE = Path(os.environ["TT_BASE"])
-sys.path.insert(0, str(ROOT / "src"))
+# Which package is tested, the AppImage or the Flatpak, and whether this process
+# itself runs inside the Flatpak, as the window test then does.
+FLATPAK = os.environ.get("TT_PACKAGE") == "flatpak"
+SANDBOXED = os.path.exists("/.flatpak-info")
+INSTALLED = Path("/app/share/time-tracker")
+sys.path.insert(0, str(INSTALLED if SANDBOXED else ROOT / "src"))
 
-from timetracker import app as gui, config, integration, recorder, store  # noqa: E402
+from timetracker import APP_ID, app as gui, config, integration, recorder, store  # noqa: E402
 
 APPIMAGE = Path.home() / "AppImages" / "time-tracker.appimage"
 failures = []
@@ -61,19 +66,30 @@ def wait_for(predicate, timeout=20, interval=0.2):
 
 # Program under test
 
-def install_appimage():
-    APPIMAGE.parent.mkdir(parents=True, exist_ok=True)
-    APPIMAGE.write_bytes((ROOT / "build" / "time-tracker.appimage").read_bytes())
-    APPIMAGE.chmod(0o755)
+def program(*arguments):
+    """The command that runs the program under test."""
+    if SANDBOXED:
+        return [sys.executable, str(INSTALLED / "main.py"), *arguments]
+    if FLATPAK:
+        return ["flatpak", "run", APP_ID, *arguments]
+    return [str(APPIMAGE), *arguments]
 
 
-def run_appimage(*arguments, **environment):
-    return subprocess.Popen([str(APPIMAGE), *arguments], env={**os.environ, **environment},
+def install_program():
+    """Puts the AppImage in its place. The Flatpak is installed before the tests."""
+    if not FLATPAK:
+        APPIMAGE.parent.mkdir(parents=True, exist_ok=True)
+        APPIMAGE.write_bytes((ROOT / "build" / "time-tracker.appimage").read_bytes())
+        APPIMAGE.chmod(0o755)
+
+
+def run_program(*arguments, **environment):
+    return subprocess.Popen(program(*arguments), env={**os.environ, **environment},
                             stdout=open(OUT / "program.log", "ab"), stderr=subprocess.STDOUT)
 
 
 def start_recorder(**environment):
-    process = run_appimage("recorder", **environment)
+    process = run_program("recorder", **environment)
     wait_for(integration.running)
     wait_for(lambda: status()["state"] != "waiting")
     return process
@@ -89,19 +105,41 @@ def status():
     return json.loads(integration.call("Status"))
 
 
-def recorder_pid():
-    """The process of the recorder inside this hidden desktop.
+def session_processes(wanted):
+    """The processes of this hidden desktop whose command line `wanted` accepts.
 
-    It is asked of the private session bus. A search by process name would also
-    find a recorder running on the real desktop.
+    They are told apart from those of the real desktop by the test's own variable,
+    which the Flatpak's sandbox passes on too.
     """
-    reply = subprocess.run(["busctl", "--user", "call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
-                            "org.freedesktop.DBus", "GetConnectionUnixProcessID", "s", "org.timetracker.Recorder"],
-                           capture_output=True, text=True, check=True)
-    pid = int(reply.stdout.split()[1])
-    environment = Path(f"/proc/{pid}/environ").read_bytes().split(b"\0")
-    assert f"XDG_RUNTIME_DIR={BASE / 'run'}".encode() in environment, "not a process of this test desktop"
-    return pid
+    marker = f"TT_BASE={BASE}".encode()
+    found = []
+    for entry in Path("/proc").iterdir():
+        try:
+            if (entry.name.isdigit() and marker in (entry / "environ").read_bytes().split(b"\0")
+                    and wanted((entry / "cmdline").read_bytes().split(b"\0"))):
+                found.append(int(entry.name))
+        except OSError:
+            pass
+    return found
+
+
+def recorder_pid():
+    """The process of the recorder inside this hidden desktop."""
+    def is_recorder(command):
+        return any(part.endswith(b"main.py") for part in command[:-2]) and command[-2] == b"recorder"
+
+    found = wait_for(lambda: session_processes(is_recorder))
+    assert len(found) == 1, f"recorder processes: {found}"
+    return found[0]
+
+
+def scripting(method, *arguments):
+    """A call to KWin's script loader."""
+    message = QDBusMessage.createMethodCall("org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting", method)
+    message.setArguments(list(arguments))
+    reply = QDBusConnection.sessionBus().call(message)
+    assert reply.type() != QDBusMessage.MessageType.ErrorMessage, f"{method}: {reply.errorMessage()}"
+    return reply.arguments()
 
 
 def today():
@@ -167,12 +205,10 @@ def kwin(body):
                     "callDBus('org.test.Harness', '/Harness', 'org.test.Harness', 'Result', "
                     "JSON.stringify(value === undefined ? null : value));\n")
     _receiver.values.clear()
-    for method, arguments in (("loadScript", ("ss", str(path), name)), ("start", ())):
-        subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
-                        method, *arguments], capture_output=True, check=True)
+    scripting("loadScript", str(path), name)
+    scripting("start")
     wait_for(lambda: _receiver.values, 10, 0.05)
-    subprocess.run(["busctl", "--user", "call", "org.kde.KWin", "/Scripting", "org.kde.kwin.Scripting",
-                    "unloadScript", "s", name], capture_output=True, check=False)
+    scripting("unloadScript", name)
     return _receiver.values[0] if _receiver.values else None
 
 

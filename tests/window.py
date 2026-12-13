@@ -8,8 +8,8 @@ import os
 from pathlib import Path
 import shutil
 
-from desktop import (APPIMAGE, OUT, Pointer, TestWindow, activate, check, close_window, config, desktop_entry,
-                     finish, install_appimage, pump, screenshot, set_settings, start_recorder, status, stop_recorder,
+from desktop import (APPIMAGE, OUT, SANDBOXED, Pointer, TestWindow, activate, check, close_window, config, desktop_entry,
+                     finish, install_program, pump, screenshot, set_settings, start_recorder, status, stop_recorder,
                      store, today, wait_for, window_application, window_with, windows)
 from PySide6.QtCore import QCoreApplication, QPoint, QPointF, Qt
 from PySide6.QtGui import QWheelEvent
@@ -21,7 +21,7 @@ qt_application, screen_warnings = window_application(THEME)
 import interface  # noqa: E402
 from interface import (anywhere, click, find, items, label, open_page, press,  # noqa: E402
                        scroll_into_view, select_period, show_timeline, show_totals, texts, choose, type_into)
-from timetracker import app as gui, integration  # noqa: E402
+from timetracker import APP_ID, app as gui, integration  # noqa: E402
 
 
 def _value(item, name):
@@ -442,7 +442,7 @@ def side_bar_checks(check):
 
 
 os.environ["APPIMAGE"] = str(APPIMAGE)
-install_appimage()
+install_program()
 for identifier, name in (("test.editor", "Editor"), ("test.game", "Game"), ("test.chat", "Chat"),
                          ("test.browser", "Browser")):
     desktop_entry(identifier, name)
@@ -742,8 +742,12 @@ check("7 the data location is shown", find("dataPathField").property("text") == 
 scroll_into_view("startWithPcSwitch")
 click("startWithPcSwitch")
 entry = integration.autostart_file()
-check("7 Start with PC adds the autostart entry",
-      entry.exists() and f'"{APPIMAGE}" "recorder"' in entry.read_text() and integration.menu_file().exists())
+# The Flatpak installs its menu entry itself, and the desktop writes its login entry.
+if SANDBOXED:
+    added = wait_for(entry.exists) and APP_ID in entry.read_text() and "recorder" in entry.read_text()
+else:
+    added = entry.exists() and f'"{APPIMAGE}" "recorder"' in entry.read_text() and integration.menu_file().exists()
+check("7 Start with PC adds the autostart entry", added, entry.read_text() if entry.exists() else "missing")
 click("startWithPcSwitch")
 check("7 Start with PC off removes it", not entry.exists() and not integration.menu_file().exists())
 click("widgetSwitch")

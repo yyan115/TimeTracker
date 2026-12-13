@@ -14,18 +14,18 @@ import subprocess
 import sys
 
 THEME = os.environ.get("TT_THEME", "light")
-from desktop import (APPIMAGE, OUT, ROOT, Pointer, TestWindow, activate, check, close_window, config,  # noqa: E402
-                     desktop_entry, finish, install_appimage, kwin, pump, run_appimage, screenshot, set_settings,
+from desktop import (APPIMAGE, FLATPAK, OUT, ROOT, Pointer, TestWindow, activate, check, close_window, config,  # noqa: E402
+                     desktop_entry, finish, install_program, program, kwin, pump, run_program, screenshot, set_settings,
                      start_plasma, start_recorder, status, stop_recorder, store, today, use_scheme, wait_for,
                      window_with, windows)
-from timetracker import integration  # noqa: E402
+from timetracker import APP_ID, WIDGET_ID, integration  # noqa: E402
 
 use_scheme(THEME)
 
 
 def switches():
     os.environ["APPIMAGE"] = str(APPIMAGE)
-    install_appimage()
+    install_program()
     desktop_entry("test.editor", "Editor")
     desktop_entry("test.game", "Game")
 
@@ -39,13 +39,13 @@ def switches():
 
 
     def command(*arguments):
-        done = subprocess.run([str(APPIMAGE), *arguments], capture_output=True, text=True, timeout=60, check=False)
+        done = subprocess.run(program(*arguments), capture_output=True, text=True, timeout=60, check=False)
         return done.returncode, done.stdout.strip() + done.stderr.strip()
 
 
     def placed():
         return json.loads(integration.plasma(
-            "var out = []; desktops().forEach(function (d) { d.widgets('org.timetracker.widget').forEach(function (w) {"
+            "var out = []; desktops().forEach(function (d) { d.widgets('" + WIDGET_ID + "').forEach(function (w) {"
             " var g = w.geometry; out.push({screen: d.screen, x: g.x, y: g.y, width: g.width, height: g.height}); }); });"
             " print(JSON.stringify(out));"))
 
@@ -160,15 +160,17 @@ def switches():
     screenshot(f"{THEME}-desktop-reminder")
     pump(15)
     text = (OUT / f"{THEME}-notifications.log").read_text(errors="replace")
+    # The AppImage names the icon file it installed, the Flatpak the icon it exports.
+    icon = f'string "{APP_ID}"' if FLATPAK else f'apps/{APP_ID}.svg"'
     check("n8 it is sent once, with its title and the app icon",
-          notifications() == 1 and '"Time limit reached"' in text and 'apps/time-tracker.svg"' in text
+          notifications() == 1 and '"Time limit reached"' in text and icon in text
           and 'string "desktop-entry"' in text, f"{notifications()} sent")
     check("n8 the notification service accepted it", status()["problem"] == "", status()["problem"])
     monitor.kill()
     set_settings(reminders=[])
 
     # The real menu entry opens the program, as the application menu would.
-    subprocess.Popen(["kstart", "--application", "time-tracker"])
+    subprocess.Popen(["kstart", "--application", APP_ID])
     check("8 the application menu entry opens the window", wait_for(lambda: window_with("Time Tracker"), 30))
     close_window("Time Tracker")
     pump(3)
@@ -178,14 +180,14 @@ def switches():
     widget_shot("stopped")
 
     print("== Widget removed by hand")
-    integration.plasma("desktops().forEach(function (d) { d.widgets('org.timetracker.widget').forEach(function (w) { w.remove(); }); });")
+    integration.plasma("desktops().forEach(function (d) { d.widgets('" + WIDGET_ID + "').forEach(function (w) { w.remove(); }); });")
     pump(2)
     check("8 the switch reads off after removing the widget by hand", not integration.widget_enabled())
-    program = run_appimage()
+    opened = run_program()
     wait_for(lambda: window_with("Time Tracker"), 30)
     check("12 opening the app then clears the leftover widget files", not integration.widget_dir().exists())
     close_window("Time Tracker")
-    program.wait(timeout=30)
+    opened.wait(timeout=30)
     code, output = command("widget", "on")
     pump(3)
     check("8 the widget can be added again", code == 0 and len(placed()) == 1, output)
@@ -195,18 +197,22 @@ def switches():
     records = sorted(p.name for p in config.data_dir().glob("*.csv"))
     code, output = command("widget", "off")
     check("12 switching the widget off removes it", code == 0 and placed() == [] and not integration.widget_dir().exists(), output)
-    check("12 the menu entry stays while the other switch is on", integration.menu_file().exists())
+    # The Flatpak's menu entry is installed and removed with the Flatpak itself.
+    if not FLATPAK:
+        check("12 the menu entry stays while the other switch is on", integration.menu_file().exists())
     code, output = command("autostart", "off")
     check("12 switching Start with PC off removes the entries",
           code == 0 and not integration.autostart_file().exists() and not integration.menu_file().exists()
           and not integration.icon_file().exists(), output)
-    APPIMAGE.unlink()
+    if not FLATPAK:
+        APPIMAGE.unlink()
     home = Path.home()
     left_over = []
     for path in home.rglob("*"):
         name = str(path.relative_to(home))
+        # The Flatpak's private folder is removed with the Flatpak.
         if path.is_file() and ("timetracker" in name.lower().replace("-", "")) and not name.startswith(
-                (".local/share/time-tracker/", ".config/time-tracker/")):
+                (".local/share/time-tracker/", ".config/time-tracker/", f".var/app/{APP_ID}/")):
             left_over.append(name)
     # Plasma keeps its own caches of widgets and windows.
     unexpected = [n for n in left_over if not n.startswith(".cache/") or n.startswith(".cache/time-tracker/")]
@@ -214,7 +220,7 @@ def switches():
     check("12 records stay", records and sorted(p.name for p in config.data_dir().glob("*.csv")) == records, str(records))
 
     errors = [line for line in (OUT / "plasmashell.log").read_text(errors="replace").splitlines()
-              if "org.timetracker" in line and ("Error" in line or "error" in line or "TypeError" in line)]
+              if APP_ID in line and ("Error" in line or "error" in line or "TypeError" in line)]
     check("the widget reported no errors", not errors, "; ".join(errors[:3]))
     editor.close()
     game.close()
@@ -223,27 +229,43 @@ def switches():
     finish()
 
 
-def replaced():
-    new = ROOT / "build" / "time-tracker.appimage"
+def next_version():
+    """The commands of the program as installed and of a later version of it, which
+    has another heading in its widget.
+    """
     programs = Path.home() / "AppImages"
     programs.mkdir(parents=True, exist_ok=True)
-    for name in ("old", "new"):
-        shutil.copyfile(new, programs / f"{name}.appimage")
-        (programs / f"{name}.appimage").chmod(0o755)
-    # The next version: the same program with another heading in its widget.
-    subprocess.run([str(programs / "new.appimage"), "--appimage-extract"], cwd=programs, capture_output=True, check=True)
-    screen = programs / "squashfs-root/usr/lib/time-tracker/timetracker/widget/contents/ui/screen.qml"
+    if FLATPAK:
+        # The later version's code runs inside the same sandbox.
+        source = programs / "later"
+        shutil.copytree(ROOT / "build" / "flatpak" / "files" / "share" / "time-tracker", source)
+        old = program()
+        new = ["flatpak", "run", f"--filesystem={source}:ro", "--command=python3", APP_ID, "-B", str(source / "main.py")]
+    else:
+        image = ROOT / "build" / "time-tracker.appimage"
+        for name in ("old", "new"):
+            shutil.copyfile(image, programs / f"{name}.appimage")
+            (programs / f"{name}.appimage").chmod(0o755)
+        subprocess.run([str(programs / "new.appimage"), "--appimage-extract"], cwd=programs, capture_output=True,
+                       check=True)
+        source = programs / "squashfs-root/usr/lib/time-tracker"
+        old, new = [str(programs / "old.appimage")], [str(programs / "squashfs-root/AppRun")]
+    screen = source / "timetracker/widget/contents/ui/screen.qml"
     text = screen.read_text()
     assert text.count('text: "Time Tracker"') == 1
     screen.write_text(text.replace('text: "Time Tracker"', 'text: "Time Tracker changed"'))
-    changed = programs / "squashfs-root/AppRun"
+    return old, new
+
+
+def replaced():
+    old, new = next_version()
 
     (shell, activity_service), ready = start_plasma("plasmashell.log", screens=3)
     check("a Plasma desktop is running", ready)
 
     def widget_picture(name):
         where = json.loads(integration.plasma(
-            "var out = []; desktops().forEach(function (d) { d.widgets('org.timetracker.widget').forEach(function (w) {"
+            "var out = []; desktops().forEach(function (d) { d.widgets('" + WIDGET_ID + "').forEach(function (w) {"
             " var g = w.geometry; var s = screenGeometry(d.screen); out.push({x: s.x + g.x, y: s.y + g.y, "
             "width: g.width, height: g.height}); }); }); print(JSON.stringify(out));"))[0]
         full = screenshot(f"cache-{name}-desktop")
@@ -253,9 +275,9 @@ def replaced():
         return target
 
 
-    def run(program, *arguments):
-        command = changed if program == "new" else programs / "old.appimage"
-        return subprocess.run([str(command), *arguments], capture_output=True, text=True, timeout=60, check=False)
+    def run(version, *arguments):
+        command = new if version == "new" else old
+        return subprocess.run([*command, *arguments], capture_output=True, text=True, timeout=60, check=False)
 
 
     run("old", "widget", "on")

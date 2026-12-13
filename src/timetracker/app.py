@@ -18,8 +18,8 @@ from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
-from . import APP_NAME, APP_PATH, APP_SERVICE, DESKTOP_ID, STATE_LABELS, VERSION, config, history, integration, store
-from .apps import AppIcons, update_colors
+from . import APP_NAME, APP_PATH, APP_SERVICE, APP_ID, STATE_LABELS, VERSION, config, history, integration, store
+from .apps import AppIcons, data_dirs, update_colors
 from .engine import DESKTOP, without_app
 
 # Theme and text size of the window. The desktop widget follows the desktop.
@@ -940,7 +940,10 @@ class IconProvider(QQuickImageProvider):
     def requestPixmap(self, identifier, size, requested):
         """`identifier` is an icon name or a file path, with the color of a symbol after a "?"."""
         name, _, color = identifier.partition("?")
-        icon = QIcon(name) if os.path.isabs(name) else QIcon.fromTheme(name, QIcon.fromTheme(self.FALLBACK))
+        if os.path.isabs(name):
+            icon = QIcon(str(config.host_path(name)))
+        else:
+            icon = QIcon.fromTheme(name, QIcon.fromTheme(self.FALLBACK))
         edge = max(requested.width(), requested.height())
         edge = edge if edge > 0 else self.DEFAULT_SIZE
         pixmap = icon.pixmap(QSize(edge, edge), 1.0)  # The window asks in pixels of the screen.
@@ -958,7 +961,16 @@ def new_application():
     application = QApplication(sys.argv[:1])
     del os.environ["QT_QPA_PLATFORMTHEME"]  # Programs started from the window choose their own.
     config.english_dates()
+    if config.in_flatpak():
+        _add_host_icons()
     return application
+
+
+def _add_host_icons():
+    """The icons of installed programs, which a Flatpak has under other names."""
+    folders = data_dirs()
+    QIcon.setThemeSearchPaths(QIcon.themeSearchPaths() + [str(folder / "icons") for folder in folders])
+    QIcon.setFallbackSearchPaths(QIcon.fallbackSearchPaths() + [str(folder / "pixmaps") for folder in folders])
 
 
 def create(application):
@@ -976,10 +988,10 @@ def create(application):
 
 
 def configure(application):
-    application.setApplicationName(DESKTOP_ID)
+    application.setApplicationName(APP_ID)
     application.setApplicationDisplayName(APP_NAME)
     application.setApplicationVersion(VERSION)
-    application.setDesktopFileName(DESKTOP_ID)
+    application.setDesktopFileName(APP_ID)
     application.setWindowIcon(QIcon(str(Path(__file__).parent / "icon.svg")))
     QQuickStyle.setStyle("Basic")  # The window draws its own controls.
 

@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.yyan115.TimeTracker</id>
+  <name>Time Tracker</name>
+  <summary>Track the time you spend in apps</summary>
+  <developer id="io.github.yyan115">
+    <name>Yan Yu</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <description>
+    <p>Time Tracker records which apps you use and for how long, so you can see where your time goes and stay accountable. You can set a daily limit for an app or a site such as YouTube, and it notifies you when you reach it.</p>
+    <ul>
+      <li>Track the time you spend in each active window</li>
+      <li>Look back at your history to see which apps you used on any day and for how long</li>
+      <li>Set daily time limits for apps and websites and get notified when you reach them</li>
+      <li>Export your history as an easy to read spreadsheet</li>
+      <li>Add a small widget to your desktop to see your time for today without opening the app</li>
+    </ul>
+    <p>Time Tracker requires KDE Plasma 6 with Wayland.</p>
+  </description>
+  <launchable type="desktop-id">io.github.yyan115.TimeTracker.desktop</launchable>
+  <url type="homepage">https://github.com/yyan115/TimeTracker</url>
+  <url type="bugtracker">https://github.com/yyan115/TimeTracker/issues</url>
+  <url type="vcs-browser">https://github.com/yyan115/TimeTracker</url>
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/yyan115/TimeTracker/v1.0.0/docs/screenshots/today.png</image>
+      <caption>Today</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/yyan115/TimeTracker/v1.0.0/docs/screenshots/history-day.png</image>
+      <caption>A past day with its timeline</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/yyan115/TimeTracker/v1.0.0/docs/screenshots/history-week.png</image>
+      <caption>The last 7 days</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/yyan115/TimeTracker/v1.0.0/docs/screenshots/calendar.png</image>
+      <caption>Custom range</caption>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-13"/>
+  </releases>
+</component>

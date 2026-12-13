@@ -24,7 +24,8 @@ Item {
     readonly property bool running: !!status && now - status.updated < staleSeconds
     readonly property string state_: running ? status.state : "stopped"
     readonly property string readCommand: "cat -- \"${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/time-tracker/status.json\" 2>/dev/null"
-    readonly property string pauseCommand: "busctl --user call org.timetracker.Recorder /Recorder org.timetracker.Recorder SetPaused b "
+    readonly property string recorder: "io.github.yyan115.TimeTracker.Recorder"
+    readonly property string pauseCommand: "busctl --user call " + recorder + " /Recorder " + recorder + " SetPaused b "
 
     function duration(seconds) {
         seconds = Math.max(0, Math.floor(seconds));
@@ -200,7 +201,7 @@ Item {
                 PlasmaComponents.Button {
                     text: "Open"
                     icon.name: "window-new"
-                    onClicked: runner.run("kstart --application time-tracker")
+                    onClicked: runner.run("kstart --application io.github.yyan115.TimeTracker")
                 }
             }
         }

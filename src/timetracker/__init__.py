@@ -2,12 +2,13 @@
 
 VERSION = "1.0.0"
 APP_NAME = "Time Tracker"
-DESKTOP_ID = "time-tracker"
-WIDGET_ID = "org.timetracker.widget"
+# The name the desktop knows the program by. Its D-Bus names and widget start with it.
+APP_ID = "io.github.yyan115.TimeTracker"
+WIDGET_ID = APP_ID + ".widget"
 
-RECORDER_SERVICE = "org.timetracker.Recorder"
+RECORDER_SERVICE = APP_ID + ".Recorder"
 RECORDER_PATH = "/Recorder"
-APP_SERVICE = "org.timetracker.App"
+APP_SERVICE = APP_ID + ".App"
 APP_PATH = "/App"
 
 # The recorder's state as it is shown.

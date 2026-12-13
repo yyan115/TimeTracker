@@ -17,7 +17,21 @@ from PySide6.QtCore import QLocale
 FOLDER_NAME = "time-tracker"
 
 
+def in_flatpak():
+    return os.path.exists("/.flatpak-info")
+
+
+def host_path(path):
+    """A file of the system, under the name this process can read it by."""
+    if in_flatpak() and str(path).startswith("/usr/"):
+        return Path("/run/host") / str(path).lstrip("/")
+    return Path(path)
+
+
 def _xdg(variable, default):
+    if in_flatpak():
+        # The sandbox has a home of its own. The program's files are on the host.
+        variable = "HOST_" + variable
     value = os.environ.get(variable, "")
     return Path(value) if os.path.isabs(value) else Path.home() / default
 

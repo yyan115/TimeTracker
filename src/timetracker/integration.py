@@ -5,6 +5,7 @@ is on an application menu entry is present. With both off, nothing remains outsi
 program's own file, settings and records.
 """
 import hashlib
+import itertools
 import json
 import os
 from pathlib import Path
@@ -12,15 +13,20 @@ import shutil
 import subprocess
 import sys
 
+from PySide6.QtCore import SLOT, QEventLoop, QObject, QTimer, Slot
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
-from . import (APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, WIDGET_ID, config)
+from . import (APP_NAME, APP_ID, RECORDER_PATH, RECORDER_SERVICE, WIDGET_ID, config)
 
 # Requests to the recorder, and starting it
 
 # How long the recorder is given to answer. Deleting rewrites files and takes longer.
 CALL_MILLISECONDS = 5000
 DELETE_MILLISECONDS = 30000
+
+
+PORTAL = "org.freedesktop.portal.Desktop"
+PORTAL_MILLISECONDS = 60000  # The desktop may ask the user first.
 
 
 class Unavailable(Exception):
@@ -45,7 +51,7 @@ def running():
 def launcher():
     """The command that starts this program."""
     appimage = os.environ.get("APPIMAGE")
-    if appimage:
+    if appimage and not config.in_flatpak():
         return [appimage]
     return [sys.executable, str(Path(__file__).resolve().parents[1] / "main.py")]
 
@@ -75,15 +81,15 @@ class IntegrationError(Exception):
 
 
 def autostart_file():
-    return config.config_home() / "autostart" / f"{DESKTOP_ID}.desktop"
+    return config.config_home() / "autostart" / f"{APP_ID}.desktop"
 
 
 def menu_file():
-    return config.data_home() / "applications" / f"{DESKTOP_ID}.desktop"
+    return config.data_home() / "applications" / f"{APP_ID}.desktop"
 
 
 def icon_file():
-    return config.data_home() / "icons" / "hicolor" / "scalable" / "apps" / f"{DESKTOP_ID}.svg"
+    return config.data_home() / "icons" / "hicolor" / "scalable" / "apps" / f"{APP_ID}.svg"
 
 
 def widget_dir():
@@ -102,7 +108,7 @@ def exec_value(arguments):
 
 def _entry(name, arguments, extra=""):
     return ("[Desktop Entry]\nType=Application\n"
-            f"Name={name}\nExec={exec_value(arguments)}\nIcon={DESKTOP_ID}\nTerminal=false\n{extra}")
+            f"Name={name}\nExec={exec_value(arguments)}\nIcon={APP_ID}\nTerminal=false\n{extra}")
 
 
 def _write(path, text):
@@ -117,15 +123,57 @@ def _autostart_text():
 
 def _menu_text():
     return _entry(APP_NAME, launcher(), "Categories=Utility;\nComment=Records the windows you use\n"
-                                              f"StartupWMClass={DESKTOP_ID}\n")
+                                              f"StartupWMClass={APP_ID}\n")
 
 
 def autostart_enabled():
     return autostart_file().exists()
 
 
+_requests = itertools.count()  # Each request to the portal has a name of its own.
+
+
+class _PortalAnswer(QObject):
+    """Waits for the portal's answer to one request."""
+
+    def __init__(self):
+        super().__init__()
+        self.code = None
+        self.loop = QEventLoop()
+
+    @Slot("uint", "QVariantMap")
+    def response(self, code, results):
+        self.code = code
+        self.loop.quit()
+
+
+def _request_autostart(enabled):
+    """Asks the desktop to start the recorder at login, or to stop doing so. A Flatpak
+    has no other way to the autostart folder.
+    """
+    bus = QDBusConnection.sessionBus()
+    token = f"autostart{os.getpid()}_{next(_requests)}"
+    sender = bus.baseService().lstrip(":").replace(".", "_")
+    answer = _PortalAnswer()
+    bus.connect(PORTAL, f"/org/freedesktop/portal/desktop/request/{sender}/{token}",
+                "org.freedesktop.portal.Request", "Response", answer, SLOT("response(uint,QVariantMap)"))
+    message = QDBusMessage.createMethodCall(PORTAL, "/org/freedesktop/portal/desktop",
+                                            "org.freedesktop.portal.Background", "RequestBackground")
+    message.setArguments(["", {"handle_token": token, "reason": "Records the windows you use after login.",
+                               "autostart": enabled, "commandline": ["time-tracker", "recorder"]}])
+    reply = bus.call(message, QDBus.CallMode.Block, CALL_MILLISECONDS)
+    if reply.type() != QDBusMessage.MessageType.ErrorMessage:
+        QTimer.singleShot(PORTAL_MILLISECONDS, answer.loop.quit)
+        if answer.code is None:
+            answer.loop.exec()
+    if answer.code != 0 or autostart_enabled() != enabled:
+        raise IntegrationError("The desktop did not change Launch at login.")
+
+
 def set_autostart(enabled):
-    if enabled:
+    if config.in_flatpak():
+        _request_autostart(enabled)
+    elif enabled:
         _write(autostart_file(), _autostart_text())
     else:
         autostart_file().unlink(missing_ok=True)
@@ -133,6 +181,8 @@ def set_autostart(enabled):
 
 
 def sync_menu():
+    if config.in_flatpak():
+        return  # The Flatpak installs the menu entry and icon itself.
     if autostart_enabled() or widget_dir().exists():
         icon_file().parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(PACKAGE / "icon.svg", icon_file())
@@ -263,7 +313,7 @@ def _removed_by_hand():
 
 def refresh():
     """Updates existing entries after the program file moves or changes."""
-    if autostart_enabled():
+    if autostart_enabled() and not config.in_flatpak():
         _write(autostart_file(), _autostart_text())
     removed = widget_dir().exists() and _removed_by_hand()
     if removed:

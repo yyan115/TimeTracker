@@ -19,7 +19,7 @@ import time
 from PySide6.QtCore import ClassInfo, QCoreApplication, QObject, QProcess, QSocketNotifier, QTimer, SLOT, Slot
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
 
-from . import (APP_NAME, DESKTOP_ID, RECORDER_PATH, RECORDER_SERVICE, STATE_LABELS, VERSION, config, history,
+from . import (APP_NAME, APP_ID, RECORDER_PATH, RECORDER_SERVICE, STATE_LABELS, VERSION, config, history,
                integration, store)
 from .apps import AppNames
 from .engine import (DESKTOP, Engine, Window, due_reminders, is_excluded, reminder_key, reminder_message,
@@ -609,8 +609,8 @@ class Recorder(QObject):
         # A file path works even before the desktop has noticed the installed icon.
         icon = integration.icon_file()
         started = QProcess.startDetached("notify-send", [
-            f"--app-name={APP_NAME}", f"--icon={icon if icon.exists() else DESKTOP_ID}",
-            f"--hint=string:desktop-entry:{DESKTOP_ID}", "--", summary, body])
+            f"--app-name={APP_NAME}", f"--icon={icon if icon.exists() and not config.in_flatpak() else APP_ID}",
+            f"--hint=string:desktop-entry:{APP_ID}", "--", summary, body])
         if started[0] if isinstance(started, tuple) else started:
             self.problems.pop("notify", None)
         else:

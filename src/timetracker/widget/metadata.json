@@ -2,10 +2,10 @@
     "KPackageStructure": "Plasma/Applet",
     "X-Plasma-API-Minimum-Version": "6.0",
     "KPlugin": {
-        "Id": "org.timetracker.widget",
+        "Id": "io.github.yyan115.TimeTracker.widget",
         "Name": "Time Tracker",
         "Description": "Shows the current window and the most used apps of the day",
-        "Icon": "time-tracker",
+        "Icon": "io.github.yyan115.TimeTracker",
         "Category": "Utilities",
         "Version": "1.0.0"
     }

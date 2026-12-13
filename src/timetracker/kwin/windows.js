@@ -24,7 +24,7 @@ function report(removed) {
             windows.push(describe(window, activeId));
         }
     });
-    callDBus("org.timetracker.Recorder", "/Recorder", "org.timetracker.Recorder",
+    callDBus("io.github.yyan115.TimeTracker.Recorder", "/Recorder", "io.github.yyan115.TimeTracker.Recorder",
              "Windows", JSON.stringify(windows));
 }
 

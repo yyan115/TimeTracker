@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import time
 
-from . import APP_NAME, DESKTOP_ID, config
+from . import APP_NAME, APP_ID, config
 from .engine import DESKTOP
 
 # Names
@@ -24,9 +24,19 @@ REVERSE_DNS_DOTS = 2
 RESCAN_SECONDS = 60
 
 
+def data_dirs():
+    """The folders that installed programs put their entries and icons in, the user's first."""
+    if config.in_flatpak():
+        shared = [config.data_home() / "flatpak" / "exports" / "share", Path("/var/lib/flatpak/exports/share"),
+                  config.host_path("/usr/local/share"), config.host_path("/usr/share")]
+    else:
+        system = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+        shared = [Path(folder) for folder in system.split(":") if folder]
+    return [config.data_home(), *shared]
+
+
 def application_dirs():
-    system = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
-    return [config.data_home() / "applications"] + [Path(d) / "applications" for d in system.split(":") if d]
+    return [folder / "applications" for folder in data_dirs()]
 
 
 def read_desktop_entry(path):
@@ -75,7 +85,7 @@ class AppNames:
 
     def _scan(self):
         # This program's own window, which has a menu entry only while a switch is on.
-        self._by_file, self._by_class = {DESKTOP_ID: APP_NAME}, {}
+        self._by_file, self._by_class = {APP_ID.casefold(): APP_NAME}, {}
         for path, keys in desktop_entries(self.directories):
             name, window_class = keys.get("Name"), keys.get("StartupWMClass")
             if not name:
@@ -133,7 +143,7 @@ class AppIcons:
         icons = {APP_NAME: str(self.own_icon)}
         for path, keys in desktop_entries(self.directories):
             name, icon = keys.get("Name"), keys.get("Icon")
-            if name and icon and path.stem != DESKTOP_ID:
+            if name and icon and path.stem != APP_ID:
                 icons.setdefault(clean_name(name), icon)  # As the records name the app.
         self._icons = icons
         self._scanned = time.monotonic()

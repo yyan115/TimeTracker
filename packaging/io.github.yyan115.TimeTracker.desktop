@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Time Tracker
+Comment=Records the windows you use
+Exec=time-tracker
+Icon=io.github.yyan115.TimeTracker
+Categories=Utility;
+Terminal=false
+StartupWMClass=io.github.yyan115.TimeTracker
