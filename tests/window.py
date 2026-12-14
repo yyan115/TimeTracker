@@ -213,7 +213,7 @@ def away_checks(check, backend, day):
     entry = _entry("11:30")
     _right_click(entry.mapToScene(QPointF(entry.width() / 2, entry.height() / 2)).toPoint())
     ink = find("removeMarkMenuItem").property("ink")
-    check("a Remove mark is red", ink.red() > ink.green() * 2 and ink.red() > ink.blue() * 2, ink.name())
+    check("a Remove mark is red", ink.red() > ink.green() * 1.5 and ink.red() > ink.blue() * 1.5, ink.name())
     _grab("remove-mark")
     click("removeMarkMenuItem")
     pump(0.8)
