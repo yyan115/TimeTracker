@@ -81,8 +81,10 @@ def record():
         check("2 times are accurate to the second", max(errors) <= 1.5, f"largest difference {max(errors):.2f}s")
         check("2 consecutive rows share their boundary", got[0].end == got[1].start and got[1].end == got[2].start)
     now = integration.call("Now")
+    listed = json.loads(now)
     check("2 the live view lists the focused and other windows",
-          '"focused": {"app": "Editor", "title": "Chapter one"}' in now and '{"app": "Game", "title": "Level 1"}' in now, now)
+          listed["focused"] == {"app": "Editor", "title": "Chapter one", "recorded": True}
+          and {"app": "Game", "title": "Level 1", "recorded": True} in listed["others"], now)
     store_path = config.data_dir() / f"{today().isoformat()}.csv"
     check("records are a CSV file per day, readable by the owner only",
           store_path.read_text().startswith("Start,End,Seconds,App,Title,Also open,Input\n")
