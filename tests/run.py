@@ -71,13 +71,16 @@ SCENARIOS.update({
 EXTRA = {"screenshots": Scenario("screenshots.py", width=1920, height=1200)}
 
 
-def session_processes(run_directory):
-    marker = f"XDG_RUNTIME_DIR={run_directory}".encode()
+def session_processes(base):
+    """The processes of a scenario's desktop. A sandbox has its own runtime folder, so
+    they are also told by the test's own variable.
+    """
+    markers = {f"XDG_RUNTIME_DIR={base / 'run'}".encode(), f"TT_BASE={base}".encode()}
     found = []
     for entry in Path("/proc").iterdir():
         if entry.name.isdigit() and int(entry.name) != os.getpid():
             try:
-                if marker in (entry / "environ").read_bytes().split(b"\0"):
+                if markers.intersection((entry / "environ").read_bytes().split(b"\0")):
                     found.append(int(entry.name))
             except OSError:
                 pass
@@ -86,7 +89,7 @@ def session_processes(run_directory):
 
 def clean_up(base):
     for number in (signal.SIGTERM, signal.SIGKILL):
-        for process in session_processes(base / "run"):
+        for process in session_processes(base):
             with contextlib.suppress(ProcessLookupError):
                 os.kill(process, number)
         time.sleep(1)
