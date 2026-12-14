@@ -52,6 +52,17 @@ def _right_click(point):
     pump(0.7)
 
 
+def _right_drag(start, end):
+    window = interface.window
+    QTest.mouseMove(window, start)
+    QTest.mousePress(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, start)
+    for step in range(1, 7):
+        QTest.mouseMove(window, start + (end - start) * step / 6)
+        pump(0.05)
+    QTest.mouseRelease(window, Qt.MouseButton.RightButton, Qt.KeyboardModifier.NoModifier, end)
+    pump(0.7)
+
+
 def _wheel(point, notches):
     """Ctrl + scroll at a place in the window. Positive notches scroll up."""
     window = interface.window
@@ -115,7 +126,7 @@ def away_checks(check, backend, day):
     # The whole away block, from the bar.
     _right_click(_point(strip, clock + 90 * 60))
     check("a a right click on a block offers the marks",
-          all(find(name) is not None for name in ("hereMenuItem", "awayMenuItem", "timesMenuItem")))
+          all(find(name) is not None for name in ("hereMenuItem", "awayMenuItem")))
     check("a an unmarked block offers no removal", find("removeMarkMenuItem") is None)
     click("hereMenuItem")
     pump(0.8)
@@ -134,26 +145,37 @@ def away_checks(check, backend, day):
     pump(0.8)
     check("a removing the mark restores the totals", not store.load_marks(root) and _totals_line() == normal, _totals_line())
 
-    # A part of the block.
-    _right_click(_point(find("dayStrip"), clock + 90 * 60))
-    click("timesMenuItem")
-    pump(0.6)
-    check("a Choose times starts with the times of the block",
-          label("timesFrom") == "09:30" and label("timesTo") == "11:30", f"{label('timesFrom')} {label('timesTo')}")
-    _grab("choose-times")
-    type_into("timesFrom", "11:20", submit=False)
-    type_into("timesTo", "09:40", submit=False)
-    click("timesHereButton")
-    check("a a start after the end is refused", "before" in (label("timesProblem") or ""), label("timesProblem"))
-    type_into("timesFrom", "09:40", submit=False)
-    type_into("timesTo", "11:20", submit=False)
-    click("timesHereButton")
+    # A range selected with the right button.
+    strip = find("dayStrip")
+    begins = _value(strip, "picture")["begins"]
+    second = (strip.property("viewTo") - strip.property("viewFrom")) / strip.width()  # Seconds in a pixel.
+    _right_drag(_point(strip, clock + 40 * 60), _point(strip, clock + 140 * 60))
+    check("a a right drag selects a range and offers the marks",
+          find("hereMenuItem") is not None and find("daySelection") is not None)
+    _grab("selected-range")
+    click("hereMenuItem")
     pump(0.8)
-    check("a a chosen part counts as active and the rest stays away",
-          _totals_line() == "Total 3h 20m · Idle 40m 00s · Away 20m 00s", _totals_line())
-    _grab("away-marked")
+    saved = store.load_marks(root)
+    check("a the mark covers the selected range",
+          len(saved) == 1 and abs(saved[0].start - begins - clock - 40 * 60) <= 2 * second
+          and abs(saved[0].end - begins - clock - 140 * 60) <= 2 * second,
+          str([(m.start - begins - clock, m.end - begins - clock) for m in saved]))
+    check("a the selection goes with the menu", find("daySelection") is None)
     check("a the mark is drawn under the bar",
           sum(1 for i in items() if i.objectName() == "dayMark" and i.isVisible()) == 1)
+    _grab("away-marked")
+    _right_click(_point(find("dayStrip"), clock + 90 * 60, lane=True))
+    click("removeMarkMenuItem")
+    pump(0.8)
+    # The ends snap to a stretch that starts or ends nearby.
+    edge = 3 * second
+    _right_drag(_point(find("dayStrip"), clock + 30 * 60 + edge), _point(find("dayStrip"), clock + 150 * 60 - edge))
+    click("hereMenuItem")
+    pump(0.8)
+    saved = store.load_marks(root)
+    check("a the ends of a selection snap to the edges of a block",
+          len(saved) == 1 and saved[0].start - begins == clock + 30 * 60 and saved[0].end - saved[0].start == 7200,
+          str([(m.start - begins - clock, m.end - m.start) for m in saved]))
     _right_click(_point(find("dayStrip"), clock + 90 * 60, lane=True))
     click("removeMarkMenuItem")
     pump(0.8)
@@ -162,7 +184,7 @@ def away_checks(check, backend, day):
     entry = _entry("11:30")
     _right_click(entry.mapToScene(QPointF(entry.width() / 2, entry.height() / 2)).toPoint())
     check("a a timeline entry offers the marks with its other actions",
-          all(find(name) is not None for name in ("hereMenuItem", "awayMenuItem", "timesMenuItem",
+          all(find(name) is not None for name in ("hereMenuItem", "awayMenuItem",
                                                   "excludeAppMenuItem", "deleteEntryMenuItem")))
     click("awayMenuItem")
     pump(0.8)
@@ -208,11 +230,29 @@ def away_checks(check, backend, day):
     click("zoomResetButton")
     pump(0.6)
     check("a Whole day shows the whole day again", find("zoomResetButton") is None)
+    _wheel(_point(strip, clock + 30 * 60), 40)
+    start, end = strip.property("viewFrom"), strip.property("viewTo")
+    labels = [t["label"] for t in _value(strip, "ticks")]
+    check("a the bar zooms in to half a minute, with seconds in the labels",
+          abs(end - start - 30) < 0.01 and len(labels) >= 2 and all(text.count(":") == 2 for text in labels),
+          f"{end - start} {labels}")
+    _grab("away-seconds")
+    _right_drag(_point(strip, start + 10), _point(strip, start + 14))
+    click("awayMenuItem")
+    pump(0.8)
+    saved = store.load_marks(root)
+    check("a a few seconds can be selected and marked",
+          len(saved) == 1 and 3 <= saved[0].end - saved[0].start <= 5,
+          str([m.end - m.start for m in saved]))
+    _right_click(_point(find("dayStrip"), saved[0].start - _value(strip, "picture")["begins"] + 1, lane=True))
+    click("removeMarkMenuItem")
+    pump(0.8)
+    click("zoomResetButton")
+    pump(0.6)
     heading = find("periodHeading")
     _wheel(heading.mapToScene(QPointF(20, heading.height() / 2)).toPoint(), 1)
     bigger = window.property("font").pointSizeF()
-    check("a Ctrl + scroll elsewhere still changes the text size", bigger > size, f"{size} to {bigger}")
-    _wheel(heading.mapToScene(QPointF(20, heading.height() / 2)).toPoint(), -1)
+    check("a Ctrl + scroll elsewhere leaves the text size", bigger == size, f"{size} to {bigger}")
 
     # The limit is a setting.
     open_page("settings")
@@ -301,21 +341,34 @@ def history_checks(check, backend):
     week_total = label("totalLabel")
     click("period_custom")
     pump(0.6)
-    check("r Custom range opens a calendar with the last 7 days selected",
-          find("applyRangeButton") is not None and " to " in (label("rangeSummary") or ""), label("rangeSummary"))
-    _grab("calendar")
     today = backend.rangeDefaults()["to"]
+    first = backend.rangeDefaults()["from"]
+
+    def ends():
+        return label("rangeFromBox"), label("rangeToBox")
+
+    def shown():
+        return find("yearCombo").property("currentIndex"), find("monthCombo").property("currentIndex")
+
+    opened = ends()
+    check("r Custom range opens a calendar with the last 7 days selected",
+          find("applyRangeButton") is not None and "Select a day" not in opened, str(opened))
+    check("r the calendar has no list of periods beside it", find("quickWeek") is None)
+    _grab("calendar")
     check("r today can be picked and no later day",
           find("day_" + today).property("enabled")
           and not any(i.property("enabled") for i in items() if i.objectName() > "day_" + today
                       and i.objectName().startswith("day_")))
-    month = label("shownMonth")
+    month = shown()
     click("previousMonth")
-    check("r the arrows change the month", label("shownMonth") != month, f"{month} to {label('shownMonth')}")
+    check("r the arrows change the month", shown() != month, f"{month} to {shown()}")
     click("nextMonth")
     check("r the calendar stops at the current month",
-          label("shownMonth") == month and not find("nextMonth").property("enabled"), label("shownMonth"))
-    click("quickWeek")
+          shown() == month and not find("nextMonth").property("enabled"), str(shown()))
+    if month[1] > 0:
+        check("r a month can be chosen from its list", choose("monthCombo", month[1] - 1) and shown()[1] == month[1] - 1,
+              str(shown()))
+        choose("monthCombo", month[1])
     click("applyRangeButton")
     pump(0.8)
     check("r Apply shows the period between the dates",
@@ -328,12 +381,16 @@ def history_checks(check, backend):
           f"{label('totalLabel')!r} against {week_total!r}")
     click("period_custom")
     pump(0.5)
-    first = backend.rangeDefaults()["from"]
     if find("day_" + first) is not None:
         click("day_" + today)
+        check("r the first click starts a new range", ends()[1] == "Select a day", str(ends()))
         click("day_" + first)
-        check("r two clicks select a range, in either order", " to " in (label("rangeSummary") or ""),
-              label("rangeSummary"))
+        check("r two clicks select a range, in either order", ends() == opened, str(ends()))
+        click("rangeToBox")
+        click("day_" + today)
+        click("rangeFromBox")
+        click("day_" + first)
+        check("r From and To change one end each", ends() == opened, str(ends()))
     click("day_" + today)
     click("applyRangeButton")
     pump(0.8)
@@ -697,7 +754,7 @@ right_click_entry("Chat")
 click("excludeTitleMenuItem")
 check("x a right click excludes the title", config.load()["excluded"][-1] == "# general — Chat",
       str(config.load()["excluded"]))
-check("x it says what was added", label("historyMessage").startswith("Added to Excluded titles: # general — Chat"),
+check("x it says what was added", label("historyMessage").startswith("Added to Excluded apps and titles: # general — Chat"),
       label("historyMessage"))
 right_click_entry("Chat")
 click("excludeTitleMenuItem")
@@ -818,16 +875,9 @@ keys.hold(CTRL, True)
 keys.scroll(3)
 keys.hold(CTRL, False)
 pump(1)
-up = appearance.property("zoom")
-check("n2 Ctrl + scroll up makes text bigger", up == 1.5 and text_height() > normal * 1.3, f"{up}")
-keys.hold(CTRL, True)
-keys.scroll(-1)
-keys.hold(CTRL, False)
-pump(1)
-check("n2 Ctrl + scroll down makes text smaller", appearance.property("zoom") == 1.25, str(appearance.property("zoom")))
-keys.scroll(-2)
-pump(0.5)
-check("n2 scrolling without Ctrl changes nothing", appearance.property("zoom") == 1.25)
+check("n2 Ctrl + scroll leaves the text size", appearance.property("zoom") == 1.0, str(appearance.property("zoom")))
+keys.chord(CTRL, PLUS)
+keys.chord(CTRL, PLUS)
 check("n2 the size is saved", saved_window()["zoom"] == 1.25)
 from timetracker.app import Appearance  # noqa: E402
 check("n2 a new window starts with the saved size", Appearance(qt_application).property("zoom") == 1.25)
@@ -896,11 +946,21 @@ check("n2 the size can be chosen in Settings", appearance.property("zoom") == 1.
 
 print("== Idle limit")
 scroll_into_view("idleCombo")
-check("n6 the limit starts at 5 minutes", find("idleCombo").property("currentIndex") == 1)
-choose("idleCombo", 2)
+check("n6 the limit starts at 5 minutes", find("idleCombo").property("currentIndex") == 2)
+choose("idleCombo", 3)
 check("n6 a new limit is saved", config.load()["idleSeconds"] == 600, str(config.load()["idleSeconds"]))
-choose("idleCombo", 1)
-check("n6 and can be changed back", config.load()["idleSeconds"] == 300)
+choose("idleCombo", 0)
+check("n6 idle time can be switched off", config.load()["idleSeconds"] == 0, str(config.load()["idleSeconds"]))
+open_page("history")
+select_period("today")
+pump(0.8)
+show_totals()
+check("n6 History then shows no idle time",
+      "Idle" not in label("totalLabel") and find("headIdle") is None and find("cellIdle") is None, label("totalLabel"))
+open_page("settings")
+scroll_into_view("idleCombo")
+choose("idleCombo", 2)
+check("n6 and can be switched on again", config.load()["idleSeconds"] == 300)
 
 print("== Reminders")
 scroll_into_view("reminderMatch")
@@ -971,6 +1031,19 @@ interface.reveal_excluded()
 type_into("excludedField", "notes", submit=False)
 click("addExcludedButton")
 check("7 the Add button adds an entry", "notes" in config.load()["excluded"])
+interface.reveal_excluded()
+choose("excludedModeAdd", 1)  # Don't record
+type_into("excludedField", "secrets")
+check("7 an entry can be added as not recorded",
+      config.load()["ignored"] == ["secrets"] and "secrets" in config.load()["excluded"], str(config.load()))
+interface.reveal_excluded()
+choose("excludedMode_1", 0)  # Hide title
+check("7 an entry can be changed back to hiding its title",
+      config.load()["ignored"] == [] and "secrets" in config.load()["excluded"], str(config.load()))
+interface.reveal_excluded()
+click("removeExcluded_1")
+interface.reveal_excluded()
+choose("excludedModeAdd", 0)
 interface.reveal_excluded()
 click("removeExcluded_0")
 interface.reveal_excluded()

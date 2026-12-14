@@ -12,6 +12,7 @@ DayLogic {
     property string search: ""
     property var expanded: []
     property var summary: ({ count: 0, total: "0s", idle: "0s", away: "0s", awaySeconds: 0, totalSeconds: 0, apps: 0,
+                             idleShown: true,
                              single: true, legend: [],
                              picture: emptyPicture,
                              chart: { days: [], highest: 0 } })

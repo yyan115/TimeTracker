@@ -18,6 +18,8 @@ Item {
     readonly property int choiceWidth: unit * 10
     readonly property int reminderLimitWidth: unit * 9
     readonly property int matchStateWidth: unit * 11
+    // Remove and Add are equally wide, so that the choices before them line up.
+    readonly property int listButtonWidth: unit * 6
     // Knobs slide this long when a switch is turned.
     readonly property int slideMilliseconds: 90
 
@@ -324,7 +326,7 @@ Item {
                             maximumLength: page.logic.longestPhrase
                             key: "reminderMatch"
                             Layout.fillWidth: true
-                            placeholder: "App or title word"
+                            placeholder: "App or window title"
                             hint: page.logic.reminderMatch
                             onTextChanged: page.logic.reminderInput = text
                             onAccepted: reminderAdd.clicked()
@@ -373,7 +375,6 @@ Item {
 
                     SettingRow {
                         title: page.logic.words.deleteOld
-                        note: page.logic.words.deleteOldNote
                         KSelect {
                             objectName: "autoDeleteCombo"
                             Layout.preferredWidth: page.choiceWidth
@@ -439,13 +440,6 @@ Item {
                             KText {
                                 Layout.fillWidth: true
                                 text: page.logic.privateWindows ? page.logic.words.privateOn : page.logic.words.privateOff
-                                color: Theme.muted
-                                font.pointSize: Theme.smallText
-                                wrapMode: Text.Wrap
-                            }
-                            KText {
-                                Layout.fillWidth: true
-                                text: page.logic.words.privateScope
                                 color: Theme.muted
                                 font.pointSize: Theme.smallText
                                 wrapMode: Text.Wrap
@@ -529,8 +523,19 @@ Item {
                                 color: excludedRow.match.open ? Theme.good : Theme.muted
                                 font.bold: excludedRow.match.open
                             }
+                            KSelect {
+                                objectName: "excludedMode_" + excludedRow.index
+                                Layout.preferredWidth: page.choiceWidth
+                                Accessible.name: excludedRow.modelData
+                                model: page.logic.excludedLabels
+                                currentIndex: page.logic.excludedMode(excludedRow.modelData)
+                                onActivated: function (index) {
+                                    page.logic.setExcludedMode(excludedRow.modelData, index);
+                                }
+                            }
                             KButton {
                                 objectName: "removeExcluded_" + excludedRow.index
+                                Layout.preferredWidth: page.listButtonWidth
                                 variant: "ghost"
                                 glyph: "list-remove"
                                 text: "Remove"
@@ -547,19 +552,26 @@ Item {
                             maximumLength: page.logic.longestPhrase
                             key: "excludedField"
                             Layout.fillWidth: true
-                            placeholder: "Title or app name"
+                            placeholder: "App or window title"
                             hint: page.logic.excludedMatch
                             onTextChanged: page.logic.excludedInput = text
                             onAccepted: excludedAdd.clicked()
                         }
+                        KSelect {
+                            id: excludedMode
+                            objectName: "excludedModeAdd"
+                            Layout.preferredWidth: page.choiceWidth
+                            model: page.logic.excludedLabels
+                        }
                         KButton {
                             id: excludedAdd
                             objectName: "addExcludedButton"
+                            Layout.preferredWidth: page.listButtonWidth
                             text: "Add"
                             glyph: "list-add"
                             variant: "primary"
                             onClicked: {
-                                if (page.logic.addExcluded(excludedField.text)) {
+                                if (page.logic.addExcluded(excludedField.text, excludedMode.currentIndex)) {
                                     excludedField.text = "";
                                 }
                             }

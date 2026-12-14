@@ -21,20 +21,12 @@ QtObject {
         marked(backend.removeMarks(start, end).message);
     }
 
-    function timeField(moment) {
-        return backend.timeField(moment);
-    }
-
     function timeParts(saved, twelve) {
         return backend.timeParts(saved, twelve);
     }
 
     function parseTime(text, period) {
         return backend.parseTime(text, period);
-    }
-
-    function momentNear(near, date, text, period) {
-        return backend.momentNear(near, date, text, period);
     }
 
     function appIcon(app) {

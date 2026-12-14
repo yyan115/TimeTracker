@@ -2,6 +2,26 @@
 
 All notable changes to Time Tracker are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.1.0] - 2026-12-14
+
+### Added
+
+- Excluded apps and titles can be set to Don't record, which saves nothing for their windows.
+- Dragging with the right button on the day bar selects a time range to mark as present or away.
+- Idle after can be set to Never.
+
+### Changed
+
+- The day bar zooms in to 30 seconds, and marks are saved to the second.
+- Ctrl and the mouse wheel zoom the day bar only. The text size changes with Ctrl and plus, minus or 0.
+- The custom range calendar shows From and To dates and has lists for the month and the year.
+- Settings uses shorter wording. Launch at login is now Start at login.
+
+### Removed
+
+- Choose times in the menu of the day bar.
+- The list of periods beside the calendar.
+
 ## [1.0.0] - 2026-12-14
 
 ### Added

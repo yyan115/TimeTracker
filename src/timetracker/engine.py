@@ -207,9 +207,14 @@ class Engine:
         # With a damaged settings file no title is saved, as any of them may have been excluded.
         hidden = self.settings.get("damaged") or is_excluded(self.settings["excluded"], window.title, window.app,
                                                              window.app_id)
-        if hidden:
+        if hidden or self.ignored(window):
             return window.app, ""
         return window.app, normalize_title(window.title)
+
+    def ignored(self, window):
+        """Whether nothing at all is recorded for a window."""
+        return (window is not None and not window.shell
+                and is_excluded(self.settings["ignored"], window.title, window.app, window.app_id))
 
     def focused(self):
         return next((w for w in self.windows or () if w.active), None)
@@ -218,8 +223,11 @@ class Engine:
         if self.state(now) != "recording":
             return None
         window = self.focused()
+        if self.ignored(window):
+            return None
         app, title = self.describe(window)
-        also = {w.app for w in self.windows if w.listed and not w.active and not w.shell and w.app != app}
+        also = {w.app for w in self.windows
+                if w.listed and not w.active and not w.shell and w.app != app and not self.ignored(w)}
         row = Row(int(now), int(now), app, title, tuple(sorted(also, key=str.casefold)), not self.idle)
         return row, window.id if window else ""
 

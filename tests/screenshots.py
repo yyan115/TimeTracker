@@ -34,7 +34,7 @@ lunch = next(r for r in store.read_day(config.data_dir(), showcase) if not r.inp
 store.add_mark(config.data_dir(), lunch.start + 20 * 60, lunch.start + 50 * 60, "here")
 
 set_settings(reminders=[{"match": "Space Quest", "minutes": 45}, {"match": "YouTube", "minutes": 30}],
-             excluded=["Private Browsing", "Steam", "diary"])
+             ignored=["diary"], excluded=["Private Browsing", "Steam", "diary"])
 windows = [TestWindow("sample.kate", "budget.py — household — Kate"),
            TestWindow("sample.firefox", "Python documentation — Mozilla Firefox"),
            TestWindow("sample.chat", "# study-group — Chat"),

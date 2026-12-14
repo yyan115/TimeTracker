@@ -122,7 +122,8 @@ Flickable {
             Layout.fillWidth: true
             title: "Day"
             detail: page.today.totalSeconds > 0
-                ? page.today.total + " · Idle " + page.today.idle + (page.today.awaySeconds > 0 ? " · Away " + page.today.away : "")
+                ? page.today.total + (page.today.idleShown ? " · Idle " + page.today.idle : "")
+                  + (page.today.awaySeconds > 0 ? " · Away " + page.today.away : "")
                 : ""
             detailName: "todayTotal"
             actionText: dayStrip.zoomed ? "Whole day" : ""
@@ -267,11 +268,6 @@ Flickable {
         id: markMenu
         objectName: "markMenu"
         logic: page.logic
-        onTimesRequested: function (start, end) { timesDialog.openFor(start, end); }
-    }
-
-    TimesDialog {
-        id: timesDialog
-        logic: page.logic
+        onClosed: dayStrip.clearSelection()
     }
 }

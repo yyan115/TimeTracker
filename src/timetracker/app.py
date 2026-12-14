@@ -27,7 +27,6 @@ from .engine import DESKTOP, without_app
 THEMES = ("system", "light", "dark")
 SCHEMES = {name: Path(f"/usr/share/color-schemes/Breeze{name.title()}.colors") for name in ("light", "dark")}
 ZOOM_LEVELS = (0.7, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0)
-WHEEL_STEP = 120  # One notch of a mouse wheel, in eighths of a degree.
 DARK_LIGHTNESS = 128  # A window color with less lightness than this belongs to a dark scheme.
 SCHEME_PROPERTY = "KDE_COLOR_SCHEME_PATH"  # Read by KDE's styles and icons.
 
@@ -97,8 +96,6 @@ class Appearance(QObject):
         self.base_font = QFont(application.font())
         if self.base_font.pixelSize() > 0:  # A font given in pixels cannot be zoomed by its points.
             self.base_font.setPointSizeF(QFontInfo(self.base_font).pointSizeF())
-        self._wheel = 0
-        self._wheel_held = False  # Whether a control under the pointer uses Ctrl + scroll itself.
         self._theme, self._zoom = "system", 1.0
         try:
             saved = _saved_window()
@@ -152,10 +149,6 @@ class Appearance(QObject):
     def zoom(self):
         return self._zoom
 
-    @Property(int, constant=True)
-    def wheelStep(self):
-        return WHEEL_STEP
-
     @Property(float, notify=changed)
     def fontSize(self):
         return self._font().pointSizeF()
@@ -185,41 +178,18 @@ class Appearance(QObject):
             self._save()
             self._apply_zoom()
 
-    @Slot(bool)
-    def holdWheel(self, held):
-        self._wheel_held = held
-
-    def turn_wheel(self, delta):
-        """One step per notch, however large a value the mouse reports for it.
-
-        Touchpads and fine wheels send small values, which add up to one step.
-        """
-        if (delta > 0) != (self._wheel > 0):
-            self._wheel = 0
-        self._wheel += delta
-        if abs(self._wheel) >= WHEEL_STEP:
-            self.step(1 if self._wheel > 0 else -1)
-            self._wheel = 0
-
     def step(self, amount):
         index = ZOOM_LEVELS.index(self._zoom) + amount
         self.setZoom(ZOOM_LEVELS[max(0, min(index, len(ZOOM_LEVELS) - 1))])
 
-    # Ctrl + scroll, Ctrl + plus, Ctrl + minus and Ctrl + 0
+    # Ctrl + plus, Ctrl + minus and Ctrl + 0
 
     def eventFilter(self, watched, event):
         kind = event.type()
         if kind == QEvent.Type.ApplicationPaletteChange:
             self.changed.emit()  # The desktop's colors were changed.
-        if kind not in (QEvent.Type.Wheel, QEvent.Type.KeyPress):
+        if kind != QEvent.Type.KeyPress or not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             return False
-        if not event.modifiers() & Qt.KeyboardModifier.ControlModifier:
-            return False
-        if kind == QEvent.Type.Wheel:
-            if self._wheel_held:
-                return False
-            self.turn_wheel(event.angleDelta().y())
-            return True
         if event.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Equal):
             self.step(1)
         elif event.key() in (Qt.Key.Key_Minus, Qt.Key.Key_Underscore):
@@ -239,6 +209,7 @@ COLOR_DAYS = 30  # Records that decide which apps get a chart color.
 COLOR_SECONDS = 60.0
 TODAY_APPS = 8
 SHORTEST_STRIP_HOURS = 4
+PRECISE_SECONDS = 300  # Stretches shorter than this name their times to the second.
 MOST_TICKS = 8  # Hour labels under the day strip.
 # A recorder of an older version is given this long to stop.
 STOP_CHECKS = 50
@@ -473,8 +444,8 @@ class Backend(QObject):
 
         twelve = self._twelve()
 
-        def at_time(offset):
-            return config.time_text(datetime.fromtimestamp(begins + offset), twelve)
+        def at_time(offset, seconds=False):
+            return config.time_text(datetime.fromtimestamp(begins + offset), twelve, seconds=seconds)
 
         result = {"segments": [], "ticks": [], "from": 0, "to": 0, "begins": begins, "marks": [], "twelve": twelve}
         if not stretches:
@@ -492,7 +463,8 @@ class Backend(QObject):
             "segments": [{"at": s["at"], "seconds": s["seconds"], "app": s["app"], "input": s["input"],
                           "state": s["state"],
                           "slot": -1 if s["state"] == history.AWAY else self._slots.get(s["app"], -1),
-                          "text": f"{s['app']} · {at_time(s['at'])} to {at_time(s['at'] + s['seconds'])} · "
+                          "text": f"{s['app']} · {at_time(s['at'], s['seconds'] < PRECISE_SECONDS)} to "
+                                  f"{at_time(s['at'] + s['seconds'], s['seconds'] < PRECISE_SECONDS)} · "
                                   f"{history.format_duration(s['seconds'])}"
                                   + (" · Idle" if s["state"] == history.IDLE else "")}
                          for s in stretches],
@@ -564,6 +536,7 @@ class Backend(QObject):
             "date": history.day_label(day), "totalSeconds": summary["total"],
             "total": history.format_duration(summary["total"]), "idle": history.format_duration(summary["idle"]),
             "away": history.format_duration(summary["away"]), "awaySeconds": summary["away"],
+            "idleShown": config.load()["idleSeconds"] > 0,
             "count": len(used), "legend": self._legend(summary["apps"]),
             "apps": [{"app": a["app"], "seconds": a["focused"], "text": history.format_duration(a["focused"]),
                       "share": a["focused"] / longest, **self._decorate(a["app"])} for a in used[:TODAY_APPS]],
@@ -594,7 +567,8 @@ class Backend(QObject):
                 windows = json.loads(integration.call("Now"))
                 for window in [windows.get("focused"), *windows.get("others", [])]:
                     if window:
-                        window["shownTitle"] = without_app(window["title"], window["app"])
+                        window["shownTitle"] = (without_app(window["title"], window["app"])
+                                                if window.get("recorded", True) else "Not recorded")
                 return windows
         except integration.Unavailable:
             pass
@@ -633,6 +607,7 @@ class Backend(QObject):
         result = {"count": len(rows), "total": history.format_duration(summary["total"]),
                   "idle": history.format_duration(summary["idle"]), "totalSeconds": summary["total"],
                   "away": history.format_duration(summary["away"]), "awaySeconds": summary["away"],
+                  "idleShown": config.load()["idleSeconds"] > 0,
                   "apps": sum(1 for a in summary["apps"] if a["focused"] and a["app"] != DESKTOP),
                   "single": single, "legend": self._legend(summary["apps"]),
                   "picture": self._day_picture(rows, days[0]) if single and days else self._day_picture([], today),
@@ -641,9 +616,10 @@ class Backend(QObject):
 
     @Slot(result="QVariantMap")
     def rangeDefaults(self):
-        """The dates a custom range starts with: the last 7 days."""
+        """What the calendar starts with: the last 7 days, and the days that have records."""
         today = self._today()
-        return {"from": (today - timedelta(days=6)).isoformat(), "to": today.isoformat()}
+        return {"from": (today - timedelta(days=6)).isoformat(), "to": today.isoformat(),
+                "recorded": [day.isoformat() for day in store.list_days(config.data_dir())]}
 
     @Slot(str, str, result="QVariantMap")
     def customRange(self, first, last):
@@ -702,12 +678,9 @@ class Backend(QObject):
     # Moments are taken as float, because Qt's int ends in 2038.
     @Slot(float, float, str, result="QVariantMap")
     def addMark(self, start, end, kind):
-        """Marks a time range as present or away. The range is widened to whole minutes."""
-        start, end = int(start), int(end)
-        start -= start % history.MINUTE_SECONDS
-        end += -end % history.MINUTE_SECONDS
+        """Marks a time range as present or away."""
         try:
-            store.add_mark(config.data_dir(), start, end, kind)
+            store.add_mark(config.data_dir(), int(start), int(end), kind)
         except (ValueError, OSError) as error:
             return {"ok": False, "message": f"The mark was not saved. {error}"}
         self._marks_changed()
@@ -736,14 +709,6 @@ class Backend(QObject):
     def twelveHours(self, setting):
         return config.twelve_hours(setting)
 
-    @Slot(float, result="QVariantMap")
-    def timeField(self, stamp):
-        """The text and period of a time field for a moment, and the date it falls on."""
-        moment = datetime.fromtimestamp(stamp)
-        text, period = config.time_parts(f"{moment.hour:02d}:{moment.minute:02d}", self._twelve())
-        return {"text": text, "period": period, "date": moment.date().isoformat(),
-                "day": history.day_label(moment.date())}
-
     @Slot(str, bool, result="QVariantMap")
     def timeParts(self, value, twelve):
         text, period = config.time_parts(value, twelve)
@@ -752,16 +717,6 @@ class Backend(QObject):
     @Slot(str, str, result=str)
     def parseTime(self, text, period):
         return config.parse_time(text, period) or ""
-
-    @Slot(float, str, str, str, result=float)
-    def momentNear(self, anchor, date, text, period):
-        """The moment a typed time means on a date, or -1. `anchor` is a moment on that date."""
-        value = config.parse_time(text, period)
-        day = history.parse_date(date) if date else datetime.fromtimestamp(anchor).date()
-        if value is None or day is None:
-            return -1
-        hour, minute = (int(part) for part in value.split(":"))
-        return datetime(day.year, day.month, day.day, hour, minute).timestamp()
 
     @Slot(str, str, str, result="QVariantMap")
     def deleteEntry(self, stamp, app, title):
@@ -833,12 +788,12 @@ class Backend(QObject):
         if not phrase:
             return {"ok": False, "message": "Nothing to exclude."}
         if any(phrase.casefold() == existing.casefold() for existing in values["excluded"]):
-            return {"ok": True, "message": f"Already in Excluded titles: {phrase}."}
+            return {"ok": True, "message": f"Already in Excluded apps and titles: {phrase}."}
         values["excluded"].append(phrase)
         result = self.saveSettings(values)
         if not result["ok"]:
             return result
-        return {"ok": True, "message": f"Added to Excluded titles: {phrase}. Applies to new records."}
+        return {"ok": True, "message": f"Added to Excluded apps and titles: {phrase}. Applies to new records."}
 
     # Settings
 

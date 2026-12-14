@@ -9,6 +9,7 @@ DayLogic {
     property string message: ""
     property var windows: ({ focused: null, others: [] })
     property var today: ({ date: "", total: "0s", totalSeconds: 0, idle: "0s", away: "0s", awaySeconds: 0, count: 0,
+                           idleShown: true,
                            apps: [], legend: [],
                            picture: emptyPicture })
 

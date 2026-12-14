@@ -11,8 +11,6 @@ KMenu {
     property real end: 0
     property bool marked: false
 
-    signal timesRequested(real start, real end)
-
     function openFor(from, until) {
         start = from;
         end = until;
@@ -31,12 +29,6 @@ KMenu {
         text: "I was away"
         glyph: "user-away"
         onTriggered: marks.logic.mark(marks.start, marks.end, "away")
-    }
-    KMenuItem {
-        objectName: "timesMenuItem"
-        text: "Choose times…"
-        glyph: "clock"
-        onTriggered: marks.timesRequested(marks.start, marks.end)
     }
     KMenuItem {
         objectName: "removeMarkMenuItem"

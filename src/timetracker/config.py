@@ -87,6 +87,7 @@ MAX_PHRASE = 200  # Longest phrase that is excluded or reminded about.
 MAX_RETENTION_DAYS = 36500
 MAX_IDLE_SECONDS = 3600  # Rows older than twice this are no longer revised.
 DEFAULT_AWAY_SECONDS = 3600
+DEFAULT_IDLE_SECONDS = 300
 MIN_AWAY_SECONDS = 60
 MAX_AWAY_SECONDS = 86400
 MAX_REMINDER_MINUTES = 1440
@@ -104,8 +105,12 @@ def defaults():
         # Monday first.
         "days": [{"mode": "all", "from": "09:00", "to": "17:00"} for _ in range(7)],
         "autoDeleteDays": 0,
+        # Windows with one of these words are saved without their title. For the
+        # words that are also in "ignored", nothing is saved.
         "excluded": [PRIVATE_PHRASE],
-        "idleSeconds": 300,
+        "ignored": [],
+        # Time without input for this long is shown as idle. 0 shows it as active.
+        "idleSeconds": DEFAULT_IDLE_SECONDS,
         # Time without input for this long is away, credited to no app. 0 is never.
         "awaySeconds": DEFAULT_AWAY_SECONDS,
         # "system" follows the desktop. "24" and "12" override it.
@@ -158,6 +163,13 @@ def _reminders(saved):
     return reminders
 
 
+def idle_seconds(settings):
+    """After how long without input the recorder notes that there was none. It notes
+    this also when idle time is not shown, because time away is worked out from it.
+    """
+    return settings["idleSeconds"] or DEFAULT_IDLE_SECONDS
+
+
 def sanitize(raw):
     """Returns complete, valid settings. Invalid fields keep their default."""
     result = defaults()
@@ -166,7 +178,7 @@ def sanitize(raw):
     if is_time(raw.get("dayStart")):
         result["dayStart"] = raw["dayStart"]
     _copy_days(result["days"], raw.get("days"))
-    for key, low, high in (("autoDeleteDays", 0, MAX_RETENTION_DAYS), ("idleSeconds", 1, MAX_IDLE_SECONDS)):
+    for key, low, high in (("autoDeleteDays", 0, MAX_RETENTION_DAYS), ("idleSeconds", 0, MAX_IDLE_SECONDS)):
         number = _number(raw.get(key), low, high)
         if number is not None:
             result[key] = int(number)
@@ -177,6 +189,9 @@ def sanitize(raw):
         result["timeFormat"] = raw["timeFormat"]
     if isinstance(raw.get("excluded"), list):
         result["excluded"] = _phrases(raw["excluded"])
+    if isinstance(raw.get("ignored"), list):
+        result["ignored"] = _phrases(raw["ignored"])
+        result["excluded"] = list(dict.fromkeys([*result["excluded"], *result["ignored"]]))
     if isinstance(raw.get("reminders"), list):
         result["reminders"] = _reminders(raw["reminders"])
     return result

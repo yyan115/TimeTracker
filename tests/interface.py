@@ -111,7 +111,8 @@ _SETTINGS = (("right", ("startWithPcSwitch", "widgetSwitch", "themeCombo", "time
                         "dayStartField", "idleCombo", "autoDeleteCombo")),
              ("left", ("dayMode_*",)), ("left", ("dayFrom_*",)),
              ("right", ("reminderLimit",)), ("right", ("removeReminder_*", "addReminderButton")),
-             ("right", ("removeExcluded_*", "addExcludedButton")), ("left", ("excludedName",)))
+             ("right", ("removeExcluded_*", "addExcludedButton")), ("left", ("excludedName",)),
+             ("left", ("excludedMode_*", "excludedModeAdd")))
 
 
 ALIGNED = {"history-week": _TABLE, "history-month": _TABLE, "history-long": _TABLE,

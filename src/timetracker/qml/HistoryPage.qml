@@ -140,7 +140,7 @@ Item {
         KText {
             objectName: "totalLabel"
             Layout.fillWidth: true
-            text: "Total " + page.summary.total + " · Idle " + page.summary.idle
+            text: "Total " + page.summary.total + (page.summary.idleShown ? " · Idle " + page.summary.idle : "")
                   + (page.summary.awaySeconds > 0 ? " · Away " + page.summary.away : "")
             color: Theme.muted
             wrapMode: Text.Wrap
@@ -284,6 +284,7 @@ Item {
                         }
                         KText {
                             objectName: "headIdle"
+                            visible: page.summary.idleShown
                             Layout.preferredWidth: appsCard.timeColumn
                             text: "Idle"
                             color: Theme.muted
@@ -402,6 +403,7 @@ Item {
                                     }
                                     KText {
                                         objectName: "cellIdle"
+                                        visible: page.summary.idleShown
                                         Layout.preferredWidth: appsCard.timeColumn
                                         text: row.idle
                                         color: Theme.muted
@@ -606,18 +608,12 @@ Item {
         id: markMenu
         objectName: "markMenu"
         logic: page.logic
-        onTimesRequested: function (start, end) { timesDialog.openFor(start, end); }
-    }
-
-    TimesDialog {
-        id: timesDialog
-        logic: page.logic
+        onClosed: historyStrip.clearSelection()
     }
 
     MarkMenu {
         id: entryMenu
         logic: page.logic
-        onTimesRequested: function (start, end) { timesDialog.openFor(start, end); }
 
         KMenuSeparator {}
         KMenuItem {

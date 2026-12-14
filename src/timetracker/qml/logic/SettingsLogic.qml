@@ -23,6 +23,9 @@ QtObject {
     readonly property string privatePhrase: backend.privatePhrase
     readonly property bool privateWindows: !values || values.excluded.some(isPrivate)
     readonly property var excluded: values ? values.excluded.filter(function (p) { return !isPrivate(p); }) : []
+    // For each excluded entry, what happens to its windows.
+    readonly property var excludedLabels: ["Hide title", "Don't record"]
+    readonly property var ignored: values ? values.ignored : []
     readonly property var reminders: values ? values.reminders : []
 
     // What each entry of `excluded` matches, in the order of that list.
@@ -38,9 +41,9 @@ QtObject {
     readonly property var modeKeys: ["all", "hours", "off"]
     readonly property var modeLabels: ["All day", "Set hours", "Off"]
     readonly property var deleteChoices: [0, 7, 30, 90, 365]
-    readonly property var deleteLabels: ["Forever", "7 days", "30 days", "90 days", "1 year"]
-    readonly property var idleChoices: [180, 300, 600, 900, 1800]
-    readonly property var idleLabels: ["3 minutes", "5 minutes", "10 minutes", "15 minutes", "30 minutes"]
+    readonly property var deleteLabels: ["Never", "7 days", "30 days", "90 days", "1 year"]
+    readonly property var idleChoices: [0, 180, 300, 600, 900, 1800]
+    readonly property var idleLabels: ["Never", "3 minutes", "5 minutes", "10 minutes", "15 minutes", "30 minutes"]
     readonly property var awayChoices: [0, 1800, 3600, 7200, 14400]
     readonly property var awayLabels: ["Never", "30 minutes", "1 hour", "2 hours", "4 hours"]
     readonly property var themeKeys: ["system", "light", "dark"]
@@ -55,34 +58,32 @@ QtObject {
     readonly property int longestPhrase: backend.longestPhrase
     readonly property int usualReminder: 45
     readonly property int reminderStep: 5
-    readonly property string zoomHint: "Shortcuts: Ctrl + scroll, Ctrl + plus, Ctrl + minus, Ctrl + 0"
+    readonly property string zoomHint: "Shortcuts: Ctrl + plus, Ctrl + minus, Ctrl + 0"
 
     // The words of Settings. Names are short phrases. Notes say what a setting does.
     readonly property var words: ({
         timeFormat: "Time format",
-        launch: "Launch at login",
+        launch: "Start at login",
         launchNote: "Starts the recorder when you sign in.",
         widget: "Desktop widget",
-        widgetNote: "Shows the recording status. Placed at the top right of the rightmost screen, and it can be moved afterwards.",
+        widgetNote: "Placed at the top right of the rightmost screen by default.",
         dayStart: "Start of day",
         dayStartNote: "Activity before this time counts toward the previous day.",
         idle: "Idle after",
         idleNote: "Time without mouse or keyboard input for this long counts as idle.",
         away: "Away after",
         awayNote: "Time without input for this long counts as away and is credited to no app.",
-        reminders: "A notification appears when an app, or a window title with the word, has been in front for the set time. Each reminder appears once a day. Idle time counts and time away does not.",
+        reminders: "A notification appears when an app or a matching window title has been active for longer than the set time.",
         data: "Data",
-        deleteOld: "Record retention",
-        deleteOldNote: "Older records are deleted automatically.",
+        deleteOld: "Delete records after",
         deleteTitle: "Delete old records",
         location: "Storage location",
         locationNote: "Records are saved as one CSV file per day.",
         privateWindows: "Private windows",
-        privateScope: "Detected in Gecko browsers such as Firefox and Zen. Chromium browsers do not mark private windows, so they are not detected.",
-        privateOn: "Recorded by app name only",
-        privateOff: "Titles of private windows are saved",
-        excluded: "Excluded titles",
-        excludedNote: "A window with one of these words in its title or app name is recorded by app name only. For example, “bank” hides the title of every window that has “bank” in it."
+        privateOn: "Private windows in Firefox and Zen are saved by app name only. Chromium browsers are not supported.",
+        privateOff: "Titles of private windows are saved.",
+        excluded: "Excluded apps and titles",
+        excludedNote: "Matching windows are saved by app name only or not recorded."
     })
 
     signal autoDeleteRequested()
@@ -165,6 +166,7 @@ QtObject {
     function setPrivateWindows(enabled) {
         change(function (next) {
             next.excluded = next.excluded.filter(function (p) { return !logic.isPrivate(p); });
+            next.ignored = next.ignored.filter(function (p) { return !logic.isPrivate(p); });
             if (enabled) {
                 next.excluded.unshift(logic.privatePhrase);
             }
@@ -228,17 +230,40 @@ QtObject {
     }
 
     // Both return whether something was added, so that the field can be cleared.
-    function addExcluded(text) {
+    // `mode` is an index of excludedLabels.
+    function addExcluded(text, mode) {
         let phrase = text.trim();
         if (phrase === "") {
             return false;
         }
-        change(function (next) { next.excluded.push(phrase); });
+        change(function (next) {
+            next.excluded.push(phrase);
+            next.ignored = next.ignored.filter(function (p) { return p !== phrase; });
+            if (mode === 1 && !logic.isPrivate(phrase)) {
+                next.ignored.push(phrase);
+            }
+        });
         return true;
     }
 
+    function excludedMode(phrase) {
+        return ignored.indexOf(phrase) < 0 ? 0 : 1;
+    }
+
+    function setExcludedMode(phrase, mode) {
+        change(function (next) {
+            next.ignored = next.ignored.filter(function (p) { return p !== phrase; });
+            if (mode === 1) {
+                next.ignored.push(phrase);
+            }
+        });
+    }
+
     function removeExcluded(phrase) {
-        change(function (next) { next.excluded = next.excluded.filter(function (p) { return p !== phrase; }); });
+        change(function (next) {
+            next.excluded = next.excluded.filter(function (p) { return p !== phrase; });
+            next.ignored = next.ignored.filter(function (p) { return p !== phrase; });
+        });
     }
 
     function addReminder(text, minutes) {

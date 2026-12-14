@@ -325,7 +325,7 @@ desktop.write_history(base)
 desktop.write(base - timedelta(days=1), desktop.stress_rows(base - timedelta(days=1)))
 desktop.write(base, desktop.today_rows(base, time.time()))
 set_settings(reminders=[{"match": "Space Quest", "minutes": 45}, {"match": desktop.LONG_TITLE, "minutes": 1440}],
-             excluded=["Private Browsing", "Steam", desktop.LONG_TITLE, "diary"])
+             ignored=["diary"], excluded=["Private Browsing", "Steam", desktop.LONG_TITLE, "diary"])
 
 windows = [TestWindow("sample.kate", "budget.py — household — Kate"),
            TestWindow("sample.firefox", desktop.LONG_TITLE),

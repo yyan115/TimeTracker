@@ -632,6 +632,31 @@ class ViewTests(TemporaryHome):
         self.assertEqual(stat.S_IMODE(os.stat(target).st_mode), 0o600)
 
 
+class ChoiceTests(EngineTestCase):
+    def test_an_ignored_window_is_not_recorded(self):
+        self.engine = self.make(excluded=["diary"], ignored=["diary"])
+        self.show(0, window("1", "Editor", "My diary", True), window("2", "Game", "Level"))
+        self.run_until(1, 10)
+        self.show(10, window("1", "Editor", "My diary"), window("2", "Game", "Level", True))
+        self.run_until(11, 20)
+        self.engine.close_row(START + 20)
+        self.assertEqual(self.rows(), [(10, 20, "Game", "Level", (), True)])
+
+    def test_an_ignored_word_is_also_an_excluded_one(self):
+        settings = config.sanitize({"excluded": ["bank"], "ignored": ["diary"]})
+        self.assertEqual((settings["excluded"], settings["ignored"]), (["bank", "diary"], ["diary"]))
+
+    def test_without_idle_time_a_short_break_counts_as_active(self):
+        records = [rec(at(9), 600), rec(at(9) + 600, 900, input=False)]
+        self.assertEqual([p.state for p in history.classify(records, HOUR)], ["active", "idle"])
+        self.assertEqual([p.state for p in history.classify(records, HOUR, idle=False)], ["active", "active"])
+        self.assertEqual([p.state for p in history.classify(records, 900, idle=False)], ["active", "away"])
+
+    def test_time_away_is_still_found_when_idle_time_is_off(self):
+        settings = config.sanitize({"idleSeconds": 0})
+        self.assertEqual((settings["idleSeconds"], config.idle_seconds(settings)), (0, 300))
+
+
 class RangeTests(TemporaryHome):
     def setUp(self):
         super().setUp()
@@ -1138,26 +1163,6 @@ class AppearanceTests(TemporaryHome):
         self.assertGreater(dark.windowText().color().lightness(), 200)
         self.assertIsNone(app.palette_from(self.root / "missing.colors"))
 
-    def test_one_wheel_notch_is_one_step(self):
-        from PySide6.QtGui import QFont
-
-        class Stub:
-            def font(self):
-                font = QFont()
-                font.setPointSizeF(10)
-                return font
-
-            def setFont(self, font):
-                pass
-
-        window = app.Appearance(Stub())
-        levels = []
-        for delta in (120, 180, 960, -180, 40, 40, 40, 100, -40, -40, -40):
-            window.turn_wheel(delta)
-            levels.append(window.zoom)
-        # Large values count once, small ones add up, and turning back starts afresh.
-        self.assertEqual(levels, [1.1, 1.25, 1.5, 1.25, 1.25, 1.25, 1.5, 1.5, 1.5, 1.5, 1.25])
-
     def test_zoom_levels(self):
         self.assertEqual([app.nearest_level(z) for z in (0.1, 1.04, 1.2, 9)], [0.7, 1.0, 1.25, 2.0])
 
@@ -1217,6 +1222,9 @@ class ExclusionStateTests(TemporaryHome):
         self.assertEqual(json.loads(recorder.ExclusionState('["diary"]'))["diary"], {"open": False, "last": 1000})
         self.assertEqual(module.Recorder(self.application).matched, {"diary": 1000})
         recorder.settings["excluded"] = ["other"]
+        recorder.settings["ignored"] = ["other"]
+        recorder.engine.windows = [Window("1", "Editor", "editor", "An other page", True)]
+        self.assertEqual(json.loads(recorder.Now())["focused"], {"app": "Editor", "title": "", "recorded": False})
         recorder.matched_changed = True
         recorder.save_matches()
         self.assertEqual(config.load_state()["matched"], {})

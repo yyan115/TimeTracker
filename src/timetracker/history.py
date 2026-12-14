@@ -3,8 +3,9 @@
 Every record says whether there was mouse or keyboard input. Records without input
 that follow each other form a run, counted from the last input. A run that lasts at
 least the away limit is Away: no app is credited for it. A shorter run is Idle: it
-counts for its app and is shown faded. A mark, which the user sets for a time range,
-overrides both. The state is worked out when time is shown, and the files stay as they are.
+counts for its app and is shown faded, unless idle time is switched off. A mark, which
+the user sets for a time range, overrides both. The state is worked out when
+time is shown, and the files stay as they are.
 """
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -81,11 +82,12 @@ def _with_marks(row, state, marks):
     return pieces
 
 
-def classify(rows, away_seconds, marks=(), before=(), after=()):
+def classify(rows, away_seconds, marks=(), before=(), after=(), *, idle=True):
     """The records as pieces with a state.
 
     `before` and `after` are the records of the neighboring days. They only
-    lengthen a run that crosses the start or the end of the day.
+    lengthen a run that crosses the start or the end of the day. Without `idle`, a
+    run shorter than the away limit counts as active.
     """
     rows = [row for row in rows if row.seconds > 0]
     if not rows:
@@ -104,7 +106,7 @@ def classify(rows, away_seconds, marks=(), before=(), after=()):
                and _follows(sequence[last], sequence[last + 1])):
             last += 1
         length = sequence[last].end - sequence[index].start
-        state = AWAY if away_seconds and length >= away_seconds else IDLE
+        state = AWAY if away_seconds and length >= away_seconds else IDLE if idle else ACTIVE
         for member in range(index, last + 1):
             states[member] = state
         index = last + 1
@@ -114,10 +116,10 @@ def classify(rows, away_seconds, marks=(), before=(), after=()):
     return pieces
 
 
-def day_pieces(root, day, read, away_seconds, marks=()):
+def day_pieces(root, day, read, away_seconds, marks=(), *, idle=True):
     """The pieces of one day. `read(root, day)` gives the records of a day."""
     return classify(read(root, day), away_seconds, marks,
-                    before=read(root, day - timedelta(days=1)), after=read(root, day + timedelta(days=1)))
+                    before=read(root, day - timedelta(days=1)), after=read(root, day + timedelta(days=1)), idle=idle)
 
 
 def credited(pieces):
@@ -235,22 +237,26 @@ def matches(row, needle):
 
 
 class View:
-    """What decides the state of a record: the away limit and the marks."""
+    """What decides the state of a record: the away limit, the marks and whether idle
+    time is shown.
+    """
 
-    def __init__(self, away_seconds=config.DEFAULT_AWAY_SECONDS, marks=()):
+    def __init__(self, away_seconds=config.DEFAULT_AWAY_SECONDS, marks=(), idle=True):
         self.away_seconds = away_seconds
         self.marks = list(marks)
+        self.idle = idle
 
 
 def current_view(root):
-    """The view with the saved away limit and the marks on disk."""
-    return View(config.load()["awaySeconds"], store.load_marks(root))
+    """The view with the saved settings and the marks on disk."""
+    settings = config.load()
+    return View(settings["awaySeconds"], store.load_marks(root), settings["idleSeconds"] > 0)
 
 
 def pieces(root, day, view=None):
     """The records of a day as pieces with a state, oldest first."""
     view = view or current_view(root)
-    return day_pieces(root, day, read_day, view.away_seconds, view.marks)
+    return day_pieces(root, day, read_day, view.away_seconds, view.marks, idle=view.idle)
 
 
 def load(root, key, today, search="", view=None):

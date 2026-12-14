@@ -180,7 +180,8 @@ Item {
             KText {
                 objectName: "chartDayDetail"
                 visible: card.day !== null && (card.day.idle > 0 || card.day.away > 0)
-                text: card.day ? "Idle " + card.day.idleText + (card.day.away > 0 ? " · Away " + card.day.awayText : "") : ""
+                text: card.day ? [card.day.idle > 0 ? "Idle " + card.day.idleText : "",
+                                  card.day.away > 0 ? "Away " + card.day.awayText : ""].filter(Boolean).join(" · ") : ""
                 color: Theme.muted
                 font.pointSize: Theme.smallText
             }

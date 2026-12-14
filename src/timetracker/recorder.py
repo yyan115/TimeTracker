@@ -446,7 +446,7 @@ class Recorder(QObject):
         self.stop_idle()
         self.last_idle_attempt = time.monotonic()
         try:
-            self.idle = IdleWatcher(self.settings["idleSeconds"], self.input_idle, self.input_resumed)
+            self.idle = IdleWatcher(config.idle_seconds(self.settings), self.input_idle, self.input_resumed)
         except (OSError, ConnectionError, KeyError) as error:
             self.problems["idle"] = f"Idle detection is unavailable: {error}"
             return
@@ -473,7 +473,7 @@ class Recorder(QObject):
 
     def input_idle(self):
         now = time.time()
-        self.engine.set_idle(now, now - self.settings["idleSeconds"])
+        self.engine.set_idle(now, now - config.idle_seconds(self.settings))
 
     def input_resumed(self):
         self.engine.set_active(time.time())
@@ -616,7 +616,7 @@ class Recorder(QObject):
 
     def reach(self):
         """How far back a row may still be revised: the idle limit, with a margin."""
-        return self.settings["idleSeconds"] + REACH_MARGIN_SECONDS
+        return config.idle_seconds(self.settings) + REACH_MARGIN_SECONDS
 
     def view(self):
         """The away limit and the marks that decide the state of the records."""
@@ -670,7 +670,7 @@ class Recorder(QObject):
             "stateLabel": STATE_LABELS[state],
             "current": None if current is None else {
                 "app": current.app, "title": without_app(current.title, current.app), "since": current.start,
-                "input": current.input},
+                "input": current.input or not self.settings["idleSeconds"]},
             "top": [{"app": app, "seconds": seconds} for app, seconds in top],
             "topLabel": label,
             "nextStart": upcoming,
@@ -691,7 +691,7 @@ class Recorder(QObject):
 
         def view(window):
             app, title = engine.describe(window)
-            return {"app": app, "title": title}
+            return {"app": app, "title": title, "recorded": not engine.ignored(window)}
 
         focused = engine.focused()
         return json.dumps({
@@ -724,7 +724,7 @@ class Recorder(QObject):
         self.engine.set_settings(now, self.settings)
         if self.raw_report:
             self.apply_report()  # Exclusions may have changed.
-        if previous["idleSeconds"] != self.settings["idleSeconds"]:
+        if config.idle_seconds(previous) != config.idle_seconds(self.settings):
             self.engine.set_active(now)
             self.start_idle()
             self.totals.invalidate()
