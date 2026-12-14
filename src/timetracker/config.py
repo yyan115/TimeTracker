@@ -3,7 +3,7 @@
 A day begins at the configured day start, so time shortly after midnight belongs to
 the previous date. Records and exports always use the 24-hour format.
 """
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 import json
 import locale
 import os
@@ -328,6 +328,57 @@ def time_text(moment, twelve_hours, seconds=False):
         return f"{moment.hour:02d}:{moment.minute:02d}{tail}"
     hour = moment.hour % HALF_DAY_HOURS or HALF_DAY_HOURS
     return f"{hour}:{moment.minute:02d}{tail} {'AM' if moment.hour < HALF_DAY_HOURS else 'PM'}"
+
+
+DATE_PARTS = 3  # Day, month and year.
+YEAR_DIGITS = 4
+SHORT_YEAR_DIGITS = 2
+MONTH_LETTERS = 3  # The fewest letters that name a month.
+MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
+          "november", "december")
+
+
+def date_pattern(short_format=None):
+    """How a date is typed: the order and separator of the desktop's short date, with
+    two digits for the day and month and four for the year.
+    """
+    if short_format is None:
+        short_format = QLocale.system().dateFormat(QLocale.FormatType.ShortFormat)
+    if "MMM" in short_format or not all(part in short_format for part in "dMy"):
+        return "yyyy-MM-dd"
+    separator = next((c for c in short_format if c in "/.-"), "/")
+    return separator.join({"d": "dd", "M": "MM", "y": "yyyy"}[part] for part in sorted("dMy", key=short_format.index))
+
+
+def date_text(day, pattern):
+    return pattern.replace("yyyy", f"{day.year:04d}").replace("MM", f"{day.month:02d}").replace("dd", f"{day.day:02d}")
+
+
+def parse_date_text(text, pattern):
+    """A typed date: in the order of `pattern`, as year-month-day, or with the month's
+    name such as "14 Dec 2026". None if it is not a date.
+    """
+    words = [word for word in re.split(r"[\s/.,\-]+", text.strip().casefold()) if word]
+    if len(words) != DATE_PARTS:
+        return None
+    try:
+        named = [i for i, word in enumerate(words) if word.isalpha()]
+        if named:
+            name = words.pop(named[0])
+            letters = len(name) >= MONTH_LETTERS
+            month = next((n for n, full in enumerate(MONTHS, 1) if letters and full.startswith(name)), 0)
+            day, year = words
+            if len(named) > 1 or len(year) != YEAR_DIGITS:
+                return None
+        elif len(words[0]) == YEAR_DIGITS:
+            year, month, day = words
+        else:
+            values = dict(zip(sorted("dMy", key=pattern.index), words, strict=True))
+            year, month, day = values["y"], values["M"], values["d"]
+        number = int(year)
+        return date(number + 2000 if len(year) == SHORT_YEAR_DIGITS else number, int(month), int(day))
+    except ValueError:
+        return None
 
 
 def time_parts(value, twelve_hours):

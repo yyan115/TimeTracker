@@ -18,7 +18,7 @@ Item {
     readonly property int choiceWidth: unit * 10
     readonly property int reminderLimitWidth: unit * 9
     readonly property int matchStateWidth: unit * 11
-    // Remove and Add are equally wide, so that the choices before them line up.
+    // Remove and Add are equally wide in every list, so that the columns before them line up.
     readonly property int listButtonWidth: unit * 6
     // Knobs slide this long when a switch is turned.
     readonly property int slideMilliseconds: 90
@@ -307,6 +307,7 @@ Item {
                             }
                             KButton {
                                 objectName: "removeReminder_" + reminderRow.index
+                                Layout.preferredWidth: page.listButtonWidth
                                 variant: "ghost"
                                 glyph: "list-remove"
                                 text: "Remove"
@@ -348,6 +349,7 @@ Item {
                             id: reminderAdd
                             objectName: "addReminderButton"
                             Layout.alignment: Qt.AlignRight
+                            Layout.preferredWidth: page.listButtonWidth
                             text: "Add"
                             glyph: "list-add"
                             variant: "primary"
@@ -428,6 +430,9 @@ Item {
 
                     RowLayout {
                         Layout.fillWidth: true
+                        // Three lines of text need more air than a name and its note.
+                        Layout.topMargin: Theme.hairGap
+                        Layout.bottomMargin: Theme.hairGap
                         spacing: Theme.pad
                         ColumnLayout {
                             Layout.fillWidth: true
@@ -446,6 +451,8 @@ Item {
                             }
                             RowLayout {
                                 visible: page.logic.privateWindows
+                                // The state stands apart from the note.
+                                Layout.topMargin: Theme.smallGap
                                 spacing: Theme.smallGap
                                 Rectangle {
                                     objectName: "privateDot"

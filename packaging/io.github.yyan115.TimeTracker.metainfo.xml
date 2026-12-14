@@ -25,24 +25,25 @@
   <url type="vcs-browser">https://github.com/yyan115/TimeTracker</url>
   <screenshots>
     <screenshot type="default">
-      <image>https://raw.githubusercontent.com/yyan115/TimeTracker/v1.1.0/docs/screenshots/today.png</image>
+      <image>https://raw.githubusercontent.com/yyan115/TimeTracker/v1.2.0/docs/screenshots/today.png</image>
       <caption>Today</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/yyan115/TimeTracker/v1.1.0/docs/screenshots/history-day.png</image>
+      <image>https://raw.githubusercontent.com/yyan115/TimeTracker/v1.2.0/docs/screenshots/history-day.png</image>
       <caption>A past day with its timeline</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/yyan115/TimeTracker/v1.1.0/docs/screenshots/history-week.png</image>
+      <image>https://raw.githubusercontent.com/yyan115/TimeTracker/v1.2.0/docs/screenshots/history-week.png</image>
       <caption>The last 7 days</caption>
     </screenshot>
     <screenshot>
-      <image>https://raw.githubusercontent.com/yyan115/TimeTracker/v1.1.0/docs/screenshots/calendar.png</image>
+      <image>https://raw.githubusercontent.com/yyan115/TimeTracker/v1.2.0/docs/screenshots/calendar.png</image>
       <caption>Custom range</caption>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.2.0" date="2026-12-15"/>
     <release version="1.1.0" date="2026-12-14"/>
     <release version="1.0.0" date="2026-12-14"/>
   </releases>

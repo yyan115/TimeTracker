@@ -5,6 +5,9 @@ T.TextField {
     id: control
 
     readonly property int usualWidth: Theme.unit * 10
+    // Outlined as the field in turn, and as holding something that cannot be read.
+    property bool marked: false
+    property bool invalid: false
 
     implicitWidth: usualWidth
     implicitHeight: Theme.control
@@ -35,7 +38,7 @@ T.TextField {
     background: Rectangle {
         radius: Theme.smallRadius
         color: control.readOnly ? Theme.raised : Theme.surface
-        border.width: control.activeFocus ? Theme.focusBorder : 1
-        border.color: control.activeFocus ? Theme.accent : Theme.strongBorder
+        border.width: control.activeFocus || control.marked || control.invalid ? Theme.focusBorder : 1
+        border.color: control.invalid ? Theme.bad : control.activeFocus || control.marked ? Theme.accent : Theme.strongBorder
     }
 }

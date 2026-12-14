@@ -112,6 +112,7 @@ _SETTINGS = (("right", ("startWithPcSwitch", "widgetSwitch", "themeCombo", "time
              ("left", ("dayMode_*",)), ("left", ("dayFrom_*",)),
              ("right", ("reminderLimit",)), ("right", ("removeReminder_*", "addReminderButton")),
              ("right", ("removeExcluded_*", "addExcludedButton")), ("left", ("excludedName",)),
+             ("left", ("removeReminder_*", "addReminderButton", "removeExcluded_*", "addExcludedButton")),
              ("left", ("excludedMode_*", "excludedModeAdd")))
 
 
@@ -228,12 +229,21 @@ def _periods():
 
 def extra_views():
     """Screens the layout test visits besides the pages."""
-    return (("picker", _picker), ("dialog-delete", _dialog), ("periods", _periods))
+    return (("picker", _picker), ("dialog-delete", _dialog), ("dialog-range", _range), ("periods", _periods))
+
+
+def _range():
+    open_page("history")
+    select_period("week")
+    scroll_into_view("period_custom")
+    click("period_custom")
 
 
 def close_extras():
     """Closes pop-ups and dialogs left open by a view."""
     if find("cancelDeleteButton") is not None:
         click("cancelDeleteButton")
+    if find("cancelRangeButton") is not None:
+        click("cancelRangeButton")
     if find("excludedFieldList") is not None:
         click("excludedFieldOpen")

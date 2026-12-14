@@ -311,6 +311,25 @@ def audit(window, groups=(), contrast=True, popups_only=False, unit=19):
     return sorted(set(problems))
 
 
+def check_range(window, zoom):
+    """The calendar stays inside the window. It scrolls only where larger text leaves no room."""
+    area, apply = interface.find("rangeScroll"), interface.find("applyRangeButton")
+    if area is None or apply is None:
+        return ["the calendar did not open"]
+    problems = []
+    if scene_rect(apply).bottom() > window.height() or scene_rect(area).top() < 0:
+        problems.append("the calendar reaches past the window")
+    if area.property("interactive"):
+        if zoom == 1.0:
+            problems.append("the calendar scrolls at the normal text size")
+    else:
+        bottom = scene_rect(area).bottom()
+        days = [i for i in interface.items() if i.objectName().startswith("day_") and i.isVisible()]
+        if not days or any(scene_rect(day).bottom() > bottom + 1 for day in days):
+            problems.append("a day of the calendar is cut off")
+    return problems
+
+
 # The screens to measure
 
 # The window of the program, a large screen, a wide one, a tall one, and the smallest window.
@@ -418,6 +437,8 @@ for theme in os.environ.get("TT_THEMES", "light,dark").split(","):
                     problems = audit(window, interface.ALIGNED.get(name, ()),
                                            contrast=(width, height) in SIZES[:2] and zoom in (1.0, 2.0),
                                            popups_only=name.startswith("dialog"), unit=appearance.property("unit"))
+                    if name == "dialog-range":
+                        problems += check_range(window, zoom)
                 except Exception as error:  # A view that cannot be shown is a failure.
                     problems = [f"could not be shown: {type(error).__name__}: {error}"]
                 measured += 1

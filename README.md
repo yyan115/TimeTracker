@@ -19,9 +19,9 @@ Time Tracker records which apps you use and for how long, so you can see where y
 
 ## Install
 
-Time Tracker requires KDE Plasma 6 with Wayland. Download the Flatpak or the AppImage from the [releases page](https://github.com/yyan115/TimeTracker/releases) and open it.
+Time Tracker currently only supports KDE Plasma 6 and requires Wayland.
 
-Turn on **Start at login** in Settings to record after every sign-in. **Desktop widget** adds a small widget to the top right of the rightmost screen, and you can move it like any other Plasma widget afterwards.
+Time Tracker is available as a Flatpak and an AppImage. The AppImage requires FUSE, libseccomp and libnotify. Download either one from the [releases page](https://github.com/yyan115/TimeTracker/releases), then install the Flatpak or run the AppImage.
 
 ## Features
 
@@ -43,7 +43,7 @@ The AppImage is written to `build/time-tracker.appimage`. The first build downlo
 
 ## Contributing
 
-If you find a bug or have an idea for a feature, please open an issue. Code contributions are not accepted.
+If you find a bug or have an idea for a feature, please open an issue. Code contributions are currently not accepted.
 
 ## License
 

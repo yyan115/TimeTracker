@@ -12,14 +12,15 @@ import time
 from PySide6.QtCore import (ClassInfo, Property, QAbstractListModel, QByteArray, QEvent, QModelIndex, QObject, Qt, QUrl,
                             QSize, Signal, Slot)
 from PySide6.QtDBus import QDBus, QDBusConnection, QDBusMessage
-from PySide6.QtGui import QColor, QDesktopServices, QFont, QFontInfo, QFontMetrics, QIcon, QPainter, QPalette
+from PySide6.QtGui import (QColor, QDesktopServices, QFont, QFontInfo, QFontMetrics, QGuiApplication, QIcon, QPainter,
+                           QPalette)
 from PySide6.QtQml import QQmlApplicationEngine
 from PySide6.QtQuick import QQuickImageProvider
 from PySide6.QtQuickControls2 import QQuickStyle
 from PySide6.QtWidgets import QApplication
 
 from . import APP_NAME, APP_PATH, APP_SERVICE, APP_ID, STATE_LABELS, VERSION, config, history, integration, store
-from .apps import AppIcons, data_dirs, update_colors
+from .apps import AppIcons, Tiles, data_dirs, update_colors
 from .engine import DESKTOP, without_app
 
 # Theme and text size of the window. The desktop widget follows the desktop.
@@ -372,6 +373,9 @@ class Backend(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._icons = AppIcons(ICON)
+        self._tiles = Tiles()
+        self._drawable = {}  # Whether an icon can be drawn, and when that was found.
+        self._mark_history = store.MarkHistory(config.data_dir())
         self._slots = {}
         self._slots_read = None
         self._timeline = TimelineModel(self._decorate, self)
@@ -432,7 +436,25 @@ class Backend(QObject):
 
     @Slot(str, result=str)
     def appIcon(self, name):
-        return "user-desktop" if name == DESKTOP else self._icons.icon(name)
+        """The icon of an app as a theme name or a file path. Where there is none that
+        can be drawn, "tile:N" asks for the app's first letter on color N.
+        """
+        icon = "user-desktop" if name == DESKTOP else self._icons.icon(name)
+        if name and not (icon and self._can_draw(icon)):
+            self._update_colors()  # A tile takes the app's chart color when it has one.
+            return f"tile:{self._tiles.color(name, self._slots.get(name, -1))}"
+        return icon
+
+    def _can_draw(self, icon):
+        """An entry can name a file that is missing, or one that a Flatpak may not read."""
+        if not isinstance(QGuiApplication.instance(), QGuiApplication):
+            return True  # Nothing is drawn without a screen.
+        known = self._drawable.get(icon)
+        if known is None or (not known[0] and time.monotonic() - known[1] > COLOR_SECONDS):
+            source = QIcon(str(config.host_path(icon))) if os.path.isabs(icon) else QIcon.fromTheme(icon)
+            found = not source.isNull() and not source.pixmap(QSize(32, 32), 1.0).isNull()
+            known = self._drawable[icon] = (found, time.monotonic())
+        return known[0]
 
     # Summaries for drawing
 
@@ -679,8 +701,9 @@ class Backend(QObject):
     @Slot(float, float, str, result="QVariantMap")
     def addMark(self, start, end, kind):
         """Marks a time range as present or away."""
+        start, end = int(start), int(end)
         try:
-            store.add_mark(config.data_dir(), int(start), int(end), kind)
+            self._mark_history.change(lambda: store.add_mark(config.data_dir(), start, end, kind), (kind, start, end))
         except (ValueError, OSError) as error:
             return {"ok": False, "message": f"The mark was not saved. {error}"}
         self._marks_changed()
@@ -694,14 +717,67 @@ class Backend(QObject):
     @Slot(float, float, result="QVariantMap")
     def removeMarks(self, start, end):
         """Removes every mark that touches a time range."""
+        root = config.data_dir()
+        found = store.marks_around(root, int(start), int(end))
+        if not found:
+            return {"ok": False, "message": "The mark no longer exists."}
+
+        def remove():
+            for mark in found:
+                store.remove_mark(root, mark.start, mark.end, mark.kind)
+
         try:
-            found = [store.remove_mark(config.data_dir(), m.start, m.end, m.kind)
-                     for m in store.marks_around(config.data_dir(), int(start), int(end))]
+            self._mark_history.change(remove, ("remove", min(m.start for m in found), max(m.end for m in found)))
         except OSError as error:
             return {"ok": False, "message": f"The mark was not removed. {error}"}
         self._marks_changed()
-        removed = any(found)
-        return {"ok": removed, "message": "" if removed else "The mark no longer exists."}
+        return {"ok": True, "message": ""}
+
+    # `shown` is the period on screen. A change outside it is named, so that it is not
+    # missed. One inside it shows by itself, and a message would move the page.
+    @Slot(str, result="QVariantMap")
+    def undoMark(self, shown):
+        return self._step_marks(self._mark_history.undo, "Undone", shown)
+
+    @Slot(str, result="QVariantMap")
+    def redoMark(self, shown):
+        return self._step_marks(self._mark_history.redo, "Redone", shown)
+
+    def _step_marks(self, step, word, shown):
+        try:
+            change = step()
+        except OSError as error:
+            return {"ok": False, "message": f"The marks were not changed. {error}"}
+        if change is None:
+            return {"ok": False, "message": ""}
+        self._marks_changed()
+        kind, start, end = change
+        first, last = datetime.fromtimestamp(start), datetime.fromtimestamp(end)
+        twelve, seconds = self._twelve(), end - start < PRECISE_SECONDS
+        day = config.logical_date(first, config.load()["dayStart"])
+        if day in history.period_days(config.data_dir(), shown, self._today()):
+            return {"ok": True, "message": ""}
+        times = " to ".join(config.time_text(moment, twelve, seconds=seconds) for moment in (first, last))
+        action = {"here": "I was here", "away": "I was away", "remove": "Remove mark"}[kind]
+        return {"ok": True, "message": f"{word}: {action} on {history.day_label(day)}, {times}."}
+
+    # Typed dates
+
+    @Property(str, constant=True)
+    def datePlaceholder(self):
+        return config.date_pattern().upper()
+
+    @Slot(str, result=str)
+    def dateText(self, value):
+        """A date written as YYYY-MM-DD, as it is typed on this desktop."""
+        day = history.parse_date(value)
+        return config.date_text(day, config.date_pattern()) if day else ""
+
+    @Slot(str, result=str)
+    def readDate(self, text):
+        """A typed date as YYYY-MM-DD, or "" if it is not a date."""
+        day = config.parse_date_text(text, config.date_pattern())
+        return day.isoformat() if day else ""
 
     # Times of day
 

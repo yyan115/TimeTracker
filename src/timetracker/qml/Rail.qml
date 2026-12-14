@@ -194,6 +194,11 @@ Rectangle {
         implicitHeight: Theme.control
         text: label
         highlighted: selected
+        onDoubleClicked: {
+            if (expandable) {
+                expandRequested();
+            }
+        }
         hoverEnabled: true
         leftPadding: Theme.smallGap
         rightPadding: Theme.hairGap

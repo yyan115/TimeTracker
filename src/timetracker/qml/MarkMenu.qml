@@ -34,6 +34,7 @@ KMenu {
         objectName: "removeMarkMenuItem"
         text: "Remove mark"
         glyph: "edit-delete"
+        ink: Theme.bad
         visible: marks.marked
         height: visible ? implicitHeight : 0
         onTriggered: marks.logic.unmark(marks.start, marks.end)

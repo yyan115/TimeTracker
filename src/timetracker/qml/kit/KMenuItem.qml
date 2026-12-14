@@ -5,6 +5,8 @@ T.MenuItem {
     id: item
 
     property string glyph: ""
+    // The color of the words and the symbol.
+    property color ink: Theme.text
 
     readonly property int usualWidth: Theme.unit * 12
 
@@ -20,11 +22,12 @@ T.MenuItem {
         KIcon {
             anchors.verticalCenter: parent.verticalCenter
             name: item.glyph
+            color: item.ink
         }
         Text {
             anchors.verticalCenter: parent.verticalCenter
             text: item.text
-            color: Theme.text
+            color: item.ink
             font: item.font
         }
     }

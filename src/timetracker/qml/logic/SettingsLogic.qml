@@ -80,10 +80,10 @@ QtObject {
         location: "Storage location",
         locationNote: "Records are saved as one CSV file per day.",
         privateWindows: "Private windows",
-        privateOn: "Private windows in Firefox and Zen are saved by app name only. Chromium browsers are not supported.",
+        privateOn: "Private windows in Gecko browsers like Firefox and Zen are saved by app name only. Chromium browsers are currently not supported.",
         privateOff: "Titles of private windows are saved.",
         excluded: "Excluded apps and titles",
-        excludedNote: "Matching windows are saved by app name only or not recorded."
+        excludedNote: "Matching windows are saved by app name only or not recorded entirely."
     })
 
     signal autoDeleteRequested()

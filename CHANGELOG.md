@@ -2,6 +2,27 @@
 
 All notable changes to Time Tracker are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-15
+
+### Added
+
+- Ctrl+Z undoes a mark or its removal and Ctrl+Shift+Z redoes it.
+- From and To in the custom range calendar can be typed, in the order of the system's date format.
+- A double click on a month in History shows or hides its days.
+- An app without a readable icon has its first letter on a color of its own, which it keeps.
+
+### Changed
+
+- The custom range calendar draws its days lower in a low window.
+- Remove mark is red.
+- New wording for the Private windows and Excluded apps and titles notes.
+- The Add buttons in Settings have the same width and the Private windows setting has more room.
+
+### Fixed
+
+- The Flatpak showed a blank space for an app whose icon it cannot read.
+- The custom range calendar reached past a low window.
+
 ## [1.1.0] - 2026-12-14
 
 ### Added

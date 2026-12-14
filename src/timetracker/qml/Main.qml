@@ -53,6 +53,19 @@ ApplicationWindow {
         active: window.page === "settings" && window.visibility !== Window.Hidden
     }
 
+    // Undo and redo change marks, on the pages that show them. A text field keeps
+    // these keys for its own text.
+    Shortcut {
+        sequences: ["Ctrl+Z"]
+        enabled: window.page !== "settings"
+        onActivated: (window.page === "now" ? nowLogic : historyLogic).undo()
+    }
+    Shortcut {
+        sequences: ["Ctrl+Shift+Z"]
+        enabled: window.page !== "settings"
+        onActivated: (window.page === "now" ? nowLogic : historyLogic).redo()
+    }
+
     function showPage(name) {
         page = name;
         if (name === "now") {

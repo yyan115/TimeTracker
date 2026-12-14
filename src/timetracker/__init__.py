@@ -1,6 +1,6 @@
 """Time Tracker: a local record of the windows used on a KDE Plasma desktop."""
 
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 APP_NAME = "Time Tracker"
 # The name the desktop knows the program by. Its D-Bus names and widget start with it.
 APP_ID = "io.github.yyan115.TimeTracker"

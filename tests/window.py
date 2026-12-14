@@ -2,7 +2,7 @@
 
 TT_THEME=dark switches the color scheme. Screenshots go to the part's folder in build/test-results.
 """
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -190,11 +190,55 @@ def away_checks(check, backend, day):
     pump(0.8)
     check("a I was away takes the entry out of the total",
           _totals_line() == "Total 1h 20m · Idle 40m 00s · Away 2h 20m", _totals_line())
+    marked_marks = store.load_marks(root)
+    press(Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    pump(0.8)
+    check("u Ctrl + Z undoes a mark", not store.load_marks(root) and _totals_line() == normal,
+          f"{store.load_marks(root)} {_totals_line()}")
+    check("u and moves nothing on the page", _top("timelineList") == lists, f"{_top('timelineList')} against {lists}")
+    press(Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+    pump(0.8)
+    check("u Ctrl + Shift + Z redoes it", store.load_marks(root) == marked_marks,
+          f"{store.load_marks(root)} {_totals_line()}")
+    # A text field keeps these keys for its own text.
+    type_into("searchField", "r", submit=False)
+    press(Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    pump(0.8)
+    check("u Ctrl + Z in the search field leaves the marks",
+          store.load_marks(root) == marked_marks and find("searchField").property("text") != "r",
+          f"{find('searchField').property('text')!r} {store.load_marks(root)}")
+    type_into("searchField", "", submit=False)
+    find("searchField").setProperty("focus", False)
+    pump(0.8)
+    entry = _entry("11:30")
+    _right_click(entry.mapToScene(QPointF(entry.width() / 2, entry.height() / 2)).toPoint())
+    ink = find("removeMarkMenuItem").property("ink")
+    check("a Remove mark is red", ink.red() > ink.green() * 2 and ink.red() > ink.blue() * 2, ink.name())
+    _grab("remove-mark")
+    click("removeMarkMenuItem")
+    pump(0.8)
+    check("a the entry's mark can be removed", not store.load_marks(root) and _totals_line() == normal, _totals_line())
+    press(Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    pump(0.8)
+    check("u Ctrl + Z brings a removed mark back", store.load_marks(root) == marked_marks, str(store.load_marks(root)))
+    # A change on a day that is not on screen is named.
+    click("period_today")
+    pump(0.8)
+    press(Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+    pump(0.8)
+    check("u undoing on another day says what changed",
+          (label("historyMessage") or "").startswith("Undone: I was away on "), label("historyMessage"))
+    press(Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+    pump(0.8)
+    check("u and so does redoing", (label("historyMessage") or "").startswith("Redone: I was away on "),
+          label("historyMessage"))
+    click(f"period_day:{day.isoformat()}")
+    pump(0.8)
     entry = _entry("11:30")
     _right_click(entry.mapToScene(QPointF(entry.width() / 2, entry.height() / 2)).toPoint())
     click("removeMarkMenuItem")
     pump(0.8)
-    check("a the entry's mark can be removed", not store.load_marks(root) and _totals_line() == normal, _totals_line())
+    check("u the mark is removed again", not store.load_marks(root), str(store.load_marks(root)))
 
     # Zoom.
     check("a the whole day is shown at first", find("zoomResetButton") is None)
@@ -345,14 +389,18 @@ def history_checks(check, backend):
     first = backend.rangeDefaults()["from"]
 
     def ends():
-        return label("rangeFromBox"), label("rangeToBox")
+        return label("rangeFromField"), label("rangeToField")
 
     def shown():
         return find("yearCombo").property("currentIndex"), find("monthCombo").property("currentIndex")
 
     opened = ends()
+    written = (backend.dateText(first), backend.dateText(today))
     check("r Custom range opens a calendar with the last 7 days selected",
-          find("applyRangeButton") is not None and "Select a day" not in opened, str(opened))
+          find("applyRangeButton") is not None and opened == written, str(opened))
+    check("r the fields say how to type a date",
+          find("rangeFromField").property("placeholderText") == backend.property("datePlaceholder"),
+          find("rangeFromField").property("placeholderText"))
     check("r the calendar has no list of periods beside it", find("quickWeek") is None)
     _grab("calendar")
     check("r today can be picked and no later day",
@@ -383,12 +431,12 @@ def history_checks(check, backend):
     pump(0.5)
     if find("day_" + first) is not None:
         click("day_" + today)
-        check("r the first click starts a new range", ends()[1] == "Select a day", str(ends()))
+        check("r the first click starts a new range", ends()[1] == "", str(ends()))
         click("day_" + first)
         check("r two clicks select a range, in either order", ends() == opened, str(ends()))
-        click("rangeToBox")
+        click("rangeToField")
         click("day_" + today)
-        click("rangeFromBox")
+        click("rangeFromField")
         click("day_" + first)
         check("r From and To change one end each", ends() == opened, str(ends()))
     click("day_" + today)
@@ -396,6 +444,51 @@ def history_checks(check, backend):
     pump(0.8)
     check("r one day shows that day", find("dayStrip") is not None and " to " not in (label("periodHeading") or ""),
           label("periodHeading"))
+    click("period_custom")
+    pump(0.5)
+
+    def wrong(name):
+        return bool(find(name).property("invalid"))
+
+    type_into("rangeFromField", "2026-13-40")
+    check("r a date that does not exist is marked and not taken", wrong("rangeFromField"))
+    click("applyRangeButton")
+    check("r Apply waits for dates that can be read", find("applyRangeButton") is not None)
+    type_into("rangeFromField", (date.fromisoformat(today) + timedelta(days=1)).isoformat())
+    check("r a day after today is refused", wrong("rangeFromField"))
+    type_into("rangeFromField", first)
+    check("r a typed date is taken", not wrong("rangeFromField") and ends()[0] == written[0], str(ends()))
+    type_into("rangeToField", first)
+    type_into("rangeFromField", today)
+    check("r a From after To empties To", ends() == (written[1], ""), str(ends()))
+    type_into("rangeFromField", first, submit=False)
+    type_into("rangeToField", today, submit=False)
+    _grab("calendar-typed")
+    click("applyRangeButton")
+    pump(0.8)
+    check("r Apply takes a date that is still being typed",
+          find("applyRangeButton") is None and " to " in (label("periodHeading") or ""), label("periodHeading"))
+    columns = [i for i in items() if i.objectName() == "chartDay" and i.isVisible()]
+    check("r and shows the typed range", len(columns) == 7, str(len(columns)))
+
+    # A double click on a month shows or hides its days.
+    month = f"month:{date.fromisoformat(today):%Y-%m}"
+
+    def open_days():
+        return sum(1 for i in items() if i.objectName().startswith("period_day:") and i.isVisible())
+
+    before = open_days()
+    row = find("period_" + month)
+    point = row.mapToScene(QPointF(row.width() / 3, row.height() / 2)).toPoint()
+    QTest.mouseDClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+    pump(0.8)
+    toggled = open_days()
+    check("m a double click on a month shows or hides its days", (toggled == 0) != (before == 0),
+          f"{before} to {toggled}")
+    pump(0.8)  # So that the next one is not counted with it.
+    QTest.mouseDClick(window, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, point)
+    pump(0.8)
+    check("m and a second one puts it back", open_days() == before, f"{before} to {open_days()}")
     click("period_week")
     pump(0.6)
 
@@ -500,9 +593,10 @@ def side_bar_checks(check):
 
 os.environ["APPIMAGE"] = str(APPIMAGE)
 install_program()
-for identifier, name in (("test.editor", "Editor"), ("test.game", "Game"), ("test.chat", "Chat"),
-                         ("test.browser", "Browser")):
-    desktop_entry(identifier, name)
+# Icons that are a missing file, none, a file that can be read and an unknown name.
+for identifier, name, icon in (("test.editor", "Editor", "/nowhere/editor.png"), ("test.game", "Game", ""),
+                               ("test.chat", "Chat", str(gui.ICON)), ("test.browser", "Browser", "no-such-icon")):
+    desktop_entry(identifier, name, icon)
 
 
 def seed(day, entries, hour=9):
@@ -559,6 +653,13 @@ timeline = backend.timeline
 
 print("== Now")
 check("7 state reads Recording", label("stateLabel") == "Recording", label("stateLabel"))
+pump(2)
+lettered = {t.property("app"): t.property("shade") for t in items()
+            if t.objectName() == "letterTile" and t.isVisible()}
+check("i an app with a missing icon file or no icon has a letter on a color",
+      all(lettered.get(name, -1) >= 0 for name in ("Editor", "Game")), str(lettered))
+check("i an app whose icon can be read keeps it", "Chat" not in lettered, str(lettered))
+check("i the colors are saved", (config.config_dir() / "tiles.json").exists())
 # The Time Tracker window itself has focus once it opens.
 check("7 the focused window is shown", label("focusedApp") == "Time Tracker", label("focusedApp"))
 shown = texts()
@@ -943,6 +1044,12 @@ for level in (0.7, 1.5, 2.0):
 scroll_into_view("zoomCombo")
 choose("zoomCombo", 3)
 check("n2 the size can be chosen in Settings", appearance.property("zoom") == 1.0 and saved_window()["zoom"] == 1.0)
+
+widths = []
+for name in ("addReminderButton", "addExcludedButton"):
+    scroll_into_view(name)
+    widths.append(find(name).width())
+check("s the Add buttons are equally wide", abs(widths[0] - widths[1]) < 0.5, str(widths))
 
 print("== Idle limit")
 scroll_into_view("idleCombo")

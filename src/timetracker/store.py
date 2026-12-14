@@ -451,6 +451,51 @@ def remove_mark(root, start, end, kind):
     return True
 
 
+UNDO_STEPS = 100
+
+
+class MarkHistory:
+    """The changes to marks made in one window, so that they can be undone and redone."""
+
+    def __init__(self, root):
+        self.root = root
+        self._done = []
+        self._undone = []
+
+    def change(self, action, what):
+        """Runs `action`, which changes the marks, and keeps what it changed. `what`
+        describes the change and is given back by `undo` and `redo`.
+        """
+        before = load_marks(self.root)
+        action()
+        after = load_marks(self.root)
+        if after != before:
+            self._done.append((before, after, what))
+            del self._done[:-UNDO_STEPS]
+            self._undone.clear()
+
+    def undo(self):
+        """Takes back the last change. Returns what it was, or None if there is none."""
+        return self._step(self._done, self._undone, backwards=True)
+
+    def redo(self):
+        """Makes the last undone change again. Returns what it was, or None."""
+        return self._step(self._undone, self._done, backwards=False)
+
+    def _step(self, source, target, *, backwards):
+        if not source:
+            return None
+        before, after, what = source[-1]
+        old, new = (after, before) if backwards else (before, after)
+        current = load_marks(self.root)
+        if current != old:  # Marks of deleted records are gone. The rest of the change still applies.
+            kept = [m for m in current if m not in old or m in new]
+            new = kept + [m for m in new if m not in old and m not in kept]
+        _save_marks(self.root, new)
+        target.append(source.pop())
+        return what
+
+
 def prune_marks(root):
     """Removes the marks of days that have no records any more."""
     items = load_marks(root)

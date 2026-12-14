@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 import time
+import zlib
 
 from . import APP_NAME, APP_ID, config
 from .engine import DESKTOP
@@ -160,6 +161,41 @@ class AppIcons:
 SLOTS = 8
 # The bare desktop is not an app and stays gray.
 NEUTRAL = (DESKTOP,)
+
+
+def tile_color(saved, name, chart_slot, slots=SLOTS):
+    """The color of an app's letter tile. It starts from the app's chart color, and
+    differs from the tiles of other apps with the same first letter while colors last.
+    """
+    letter = name[:1].casefold()
+    used = [slot for other, slot in saved.items() if other != name and other[:1].casefold() == letter]
+    first = chart_slot if 0 <= chart_slot < slots else zlib.crc32(name.encode()) % slots
+    return min(((first + step) % slots for step in range(slots)), key=used.count)
+
+
+class Tiles:
+    """The colors of letter tiles. An app keeps the color it was first given."""
+
+    def __init__(self):
+        self._saved = None
+
+    def color(self, name, chart_slot):
+        path = config.config_dir() / "tiles.json"
+        if self._saved is None:
+            try:
+                saved = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                saved = {}
+            saved = saved if isinstance(saved, dict) else {}
+            self._saved = {app: slot for app, slot in saved.items() if isinstance(slot, int) and 0 <= slot < SLOTS}
+        if name not in self._saved:
+            self._saved[name] = tile_color(self._saved, name, chart_slot)
+            try:
+                config.ensure_private(config.config_dir())
+                config.write_atomic(path, json.dumps(self._saved) + "\n")
+            except OSError:
+                pass  # The color still holds while the window is open.
+        return self._saved[name]
 
 
 def assign_colors(previous, ranked, slots=SLOTS):

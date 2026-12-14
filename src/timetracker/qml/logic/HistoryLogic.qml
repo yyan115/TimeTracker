@@ -8,6 +8,7 @@ DayLogic {
     readonly property var timeline: backend.timeline
 
     property string periodKey: "today"
+    shownKey: periodKey
     property string periodLabel: "Today"
     property string search: ""
     property var expanded: []
@@ -97,6 +98,18 @@ DayLogic {
 
     function rangeDefaults() {
         return backend.rangeDefaults();
+    }
+
+    function datePlaceholder() {
+        return backend.datePlaceholder;
+    }
+
+    function dateText(value) {
+        return backend.dateText(value);
+    }
+
+    function readDate(text) {
+        return backend.readDate(text);
     }
 
     function customRange(first, last) {

@@ -586,6 +586,144 @@ class MarkFileTests(TemporaryHome):
         self.assertEqual([m.kind for m in store.load_marks(self.data)], ["here"])
 
 
+class MarkHistoryTests(TemporaryHome):
+    def setUp(self):
+        super().setUp()
+        self.data = config.ensure_private(config.data_dir())
+        self.history = store.MarkHistory(self.data)
+
+    def mark(self, start, end, kind):
+        self.history.change(lambda: store.add_mark(self.data, start, end, kind), (kind, start, end))
+
+    def marks(self):
+        return [(m.start, m.end, m.kind) for m in store.load_marks(self.data)]
+
+    def test_a_change_can_be_undone_and_redone(self):
+        self.mark(at(10), at(11), "here")
+        self.assertEqual(self.history.undo(), ("here", at(10), at(11)))
+        self.assertEqual(self.marks(), [])
+        self.assertEqual(self.history.redo(), ("here", at(10), at(11)))
+        self.assertEqual(self.marks(), [(at(10), at(11), "here")])
+        self.assertIsNone(self.history.redo())
+
+    def test_undo_brings_back_the_marks_that_a_wider_one_replaced(self):
+        self.mark(at(10), at(11), "here")
+        self.mark(at(12), at(13), "away")
+        self.mark(at(9), at(14), "here")
+        self.history.undo()
+        self.assertEqual(self.marks(), [(at(10), at(11), "here"), (at(12), at(13), "away")])
+
+    def test_a_new_change_ends_redo(self):
+        self.mark(at(10), at(11), "here")
+        self.history.undo()
+        self.mark(at(12), at(13), "away")
+        self.assertIsNone(self.history.redo())
+
+    def test_a_change_that_changes_nothing_is_not_kept(self):
+        self.history.change(lambda: None, ("remove", at(10), at(11)))
+        self.assertIsNone(self.history.undo())
+
+    def test_undo_keeps_what_else_happened_to_the_marks(self):
+        store.add_mark(self.data, at(8), at(9), "away")
+        self.mark(at(10), at(11), "here")
+        store.remove_mark(self.data, at(8), at(9), "away")  # As when its records are deleted.
+        self.history.undo()
+        self.assertEqual(self.marks(), [])
+        self.history.redo()
+        self.assertEqual(self.marks(), [(at(10), at(11), "here")])
+
+
+class TypedDateTests(unittest.TestCase):
+    def test_the_order_and_separator_follow_the_desktop(self):
+        for short, pattern in (("M/d/yy", "MM/dd/yyyy"), ("dd.MM.yy", "dd.MM.yyyy"), ("d/M/yyyy", "dd/MM/yyyy"),
+                               ("yyyy/MM/dd", "yyyy/MM/dd"), ("yyyy. MM. dd.", "yyyy.MM.dd"),
+                               ("d MMM yyyy", "yyyy-MM-dd")):
+            self.assertEqual(config.date_pattern(short), pattern, short)
+
+    def test_us_english_types_the_month_first(self):
+        from PySide6.QtCore import QLocale
+        english = QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
+        self.assertEqual(config.date_pattern(english.dateFormat(QLocale.FormatType.ShortFormat)), "MM/dd/yyyy")
+
+    def test_a_date_is_written_in_that_order(self):
+        self.assertEqual(config.date_text(date(2026, 3, 5), "MM/dd/yyyy"), "03/05/2026")
+        self.assertEqual(config.date_text(date(2026, 3, 5), "dd.MM.yyyy"), "05.03.2026")
+
+    def test_typed_dates_are_read(self):
+        wanted = date(2026, 12, 14)
+        for text in ("12/14/2026", "12-14-26", " 12 14 2026 ", "2026-12-14", "14 Dec 2026", "Dec 14, 2026",
+                     "14 December 2026"):
+            self.assertEqual(config.parse_date_text(text, "MM/dd/yyyy"), wanted, text)
+        self.assertEqual(config.parse_date_text("14/12/2026", "dd/MM/yyyy"), wanted)
+
+    def test_text_that_is_not_a_date_is_refused(self):
+        for text in ("", "12/14", "14/12/2026", "2/30/2026", "14 Dex 2026", "14 De 2026", "14 Dec 26", "today",
+                     "12/14/2026/1"):
+            self.assertIsNone(config.parse_date_text(text, "MM/dd/yyyy"), text)
+
+
+class TileTests(TemporaryHome):
+    def test_apps_with_the_same_first_letter_get_different_colors(self):
+        tiles = apps.Tiles()
+        colors = [tiles.color(name, -1) for name in ("Obsidian", "Okular", "OBS Studio", "okteta")]
+        self.assertEqual(len(set(colors)), 4)
+
+    def test_an_app_keeps_its_color(self):
+        first = apps.Tiles()
+        color = first.color("Legcord", 3)
+        self.assertEqual(color, 3)
+        self.assertEqual(first.color("Legcord", 5), 3)
+        self.assertEqual(apps.Tiles().color("Legcord", -1), 3)
+
+    def test_the_chart_color_is_left_to_the_app_that_has_it_first(self):
+        tiles = apps.Tiles()
+        self.assertEqual(tiles.color("Legcord", 2), 2)
+        self.assertNotEqual(tiles.color("Lutris", 2), 2)
+
+    def test_colors_are_shared_evenly_once_all_are_in_use(self):
+        saved = {}
+        for number in range(apps.SLOTS * 2):
+            name = f"S{number}"
+            saved[name] = apps.tile_color(saved, name, -1)
+        self.assertEqual(sorted(saved.values()), sorted([*range(apps.SLOTS)] * 2))
+
+    def test_an_app_without_an_icon_asks_for_its_letter(self):
+        from PySide6.QtCore import QCoreApplication
+        self.application = QCoreApplication.instance() or QCoreApplication([])
+        config.ensure_private(config.config_dir())
+        config.write_atomic(config.config_dir() / "colors.json", '{"Another Program": 4}')
+        data = config.ensure_private(config.data_dir())
+        today = date.today()
+        store.day_path(data, today).write_bytes(store.header() + store.encode(rec(at(12, day=today), 60, "Another Program")))
+        backend = app.Backend()
+        self.assertEqual(backend.appIcon("Another Program"), "tile:4")  # The color of its chart.
+        self.assertRegex(backend.appIcon("No Such Program"), r"^tile:[0-7]$")
+        self.assertEqual(backend.appIcon("No Such Program"), backend.appIcon("No Such Program"))
+
+
+class UndoRequestTests(TemporaryHome):
+    def test_the_window_names_what_it_undid(self):
+        from PySide6.QtCore import QCoreApplication
+        self.application = QCoreApplication.instance() or QCoreApplication([])
+        data = config.ensure_private(config.data_dir())
+        store.day_path(data, DAY).write_bytes(store.header() + store.encode(rec(at(10), 600)))
+        backend = app.Backend()
+        self.assertEqual(backend.undoMark("today"), {"ok": False, "message": ""})
+        backend.addMark(at(10), at(11), "here")
+        # A change on the day on screen needs no words.
+        self.assertEqual(backend.undoMark("day:2026-12-05"), {"ok": True, "message": ""})
+        self.assertEqual(backend.redoMark("day:2026-12-05"), {"ok": True, "message": ""})
+        day = history.day_label(DAY)
+        twelve = backend._twelve()
+        times = " to ".join(config.time_text(datetime.fromtimestamp(at(hour)), twelve) for hour in (10, 11))
+        self.assertEqual(backend.undoMark("today")["message"], f"Undone: I was here on {day}, {times}.")
+        self.assertEqual(store.load_marks(config.data_dir()), [])
+        self.assertEqual(backend.redoMark("today")["message"], f"Redone: I was here on {day}, {times}.")
+        backend.removeMarks(at(10), at(11))
+        self.assertEqual(backend.undoMark("today")["message"], f"Undone: Remove mark on {day}, {times}.")
+        self.assertEqual(len(store.load_marks(config.data_dir())), 1)
+
+
 class ViewTests(TemporaryHome):
     def setUp(self):
         super().setUp()

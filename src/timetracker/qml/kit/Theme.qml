@@ -38,6 +38,15 @@ QtObject {
         return slot >= 0 && slot < series.length ? series[slot] : other;
     }
 
+    // White or near black, whichever reads better on the color.
+    function inkOn(fill) {
+        function linear(part) {
+            return part <= 0.04045 ? part / 12.92 : Math.pow((part + 0.055) / 1.055, 2.4);
+        }
+        let light = 0.2126 * linear(fill.r) + 0.7152 * linear(fill.g) + 0.0722 * linear(fill.b);
+        return 1.05 / (light + 0.05) >= (light + 0.05) / 0.059 ? "#ffffff" : "#16181d";
+    }
+
     function stateColor(kind) {
         return kind === "good" ? good : kind === "bad" ? bad : warn;
     }
